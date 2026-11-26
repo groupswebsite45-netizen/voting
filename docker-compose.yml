@@ -1,0 +1,50 @@
+version: '3.8'
+
+networks:
+  coolify:
+    external: true
+  internal:
+    driver: bridge
+
+services:
+  db:
+    image: mariadb:10.11
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: voting_secret_password_2026
+      MYSQL_DATABASE: snugm_v2
+    volumes:
+      - voting_db_data:/var/lib/mysql
+      - ./database/schema_v2.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD-SHELL", "mariadb-admin ping -u root -pvoting_secret_password_2026"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: always
+    environment:
+      DB_HOST: db
+      DB_NAME: snugm_v2
+      DB_USER: root
+      DB_PASS: voting_secret_password_2026
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - voting_uploads:/var/www/html/uploads
+    networks:
+      - internal
+      - coolify
+    ports:
+      - "8081:80"
+
+volumes:
+  voting_db_data:
+  voting_uploads:

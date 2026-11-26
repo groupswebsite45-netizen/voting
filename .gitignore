@@ -1,0 +1,20 @@
+# Secrets: real Gmail address + App Password (copy config/mail.example.php -> config/mail.php)
+config/mail.php
+
+# User uploads (student / candidate / officer photos) - keep only the school logo
+uploads/*
+!uploads/school/
+uploads/school/*
+!uploads/school/snugm_logo.png
+
+# Local / OS / editor files
+*.log
+*.bak
+*.sql.gz
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+.claude/
+~$*

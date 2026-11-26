@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Disallow: /admin/
+Disallow: /api/
+Disallow: /auth/
+Disallow: /student/
+Disallow: /teacher/
+Disallow: /config/
+Disallow: /includes/
+Disallow: /uploads/
+
+Sitemap: https://your-domain.example/sitemap.xml

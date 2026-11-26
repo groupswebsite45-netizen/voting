@@ -3,10 +3,10 @@
  * Database connection (PDO). Adjust these for your environment.
  */
 
-$dbHost = getenv('DB_HOST') ?: 'localhost';
+$dbHost = getenv('DB_HOST') ?: 'db';
 $dbName = getenv('DB_NAME') ?: (getenv('SJS_DB') ?: 'snugm_v2');
 $dbUser = getenv('DB_USER') ?: 'root';
-$dbPass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : '';
+$dbPass = getenv('DB_PASS') !== false ? getenv('DB_PASS') : 'voting_secret_password_2026';
 $dbCharset = 'utf8mb4';
 
 $dsn = "mysql:host={$dbHost};dbname={$dbName};charset={$dbCharset}";

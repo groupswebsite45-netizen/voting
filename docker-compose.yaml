@@ -44,6 +44,16 @@ services:
       - coolify
     ports:
       - "8081:80"
+    labels:
+      - "coolify.managed=true"
+      - "traefik.enable=true"
+      - "traefik.docker.network=coolify"
+      - "traefik.http.routers.voting.rule=Host(`saxan-saxo.com`) || Host(`www.saxan-saxo.com`)"
+      - "traefik.http.routers.voting.entryPoints=http,https"
+      - "traefik.http.routers.voting.service=voting"
+      - "traefik.http.routers.voting.tls=true"
+      - "traefik.http.routers.voting.tls.certresolver=letsencrypt"
+      - "traefik.http.services.voting.loadbalancer.server.port=80"
 
 volumes:
   voting_db_data:

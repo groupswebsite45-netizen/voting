@@ -23,7 +23,7 @@ function findStudent(PDO $pdo, string $code): ?array
 {
     $s = $pdo->prepare(
         "SELECT s.id, s.student_id, s.voter_id, s.student_name, s.gender, s.photo, s.status, s.class_id, s.section_id,
-                c.name AS faculty, sec.name AS department, at.id AS taker_id, u.email
+                c.name AS faculty, sec.name AS department, at.id AS taker_id, u.phone
          FROM students s JOIN classes c ON c.id = s.class_id JOIN sections sec ON sec.id = s.section_id
          LEFT JOIN attendance_takers at ON at.student_id = s.id
          LEFT JOIN users u ON u.id = s.user_id
@@ -57,7 +57,7 @@ function savePairs(PDO $pdo, int $takerId, array $pairs): void
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'list') {
     $rows = $pdo->query(
         "SELECT at.id, at.taker_code, at.status, at.created_at, s.id AS sid, s.student_id, s.voter_id, s.student_name, s.gender, s.photo,
-                s.status AS student_status, c.name AS faculty, sec.name AS department, u.email
+                s.status AS student_status, c.name AS faculty, sec.name AS department, u.phone
          FROM attendance_takers at
          JOIN students s ON s.id = at.student_id LEFT JOIN users u ON u.id = s.user_id JOIN classes c ON c.id = s.class_id JOIN sections sec ON sec.id = s.section_id
          ORDER BY at.created_at DESC, at.id DESC"
@@ -79,7 +79,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'lookup') {
     $st = findStudent($pdo, $code);
     if (!$st) $fail('No student found with this Student ID or Voter ID.', 404);
     jsonResponse(['success' => true, 'student' => [
-        'student_id' => $st['student_id'], 'voter_id' => $st['voter_id'], 'name' => $st['student_name'], 'email' => $st['email'] ?: 'not set',
+        'student_id' => $st['student_id'], 'voter_id' => $st['voter_id'], 'name' => $st['student_name'], 'phone' => $st['phone'] ? formatPhone($st['phone']) : 'not set',
         'faculty' => $st['faculty'], 'department' => $st['department'], 'status' => $st['status'],
         'own_pair' => $st['class_id'] . '-' . $st['section_id'],
         'photo' => $st['photo'] ? UPLOAD_URL_STUDENTS . '/' . $st['photo'] : defaultAvatarUrl($st['gender']),

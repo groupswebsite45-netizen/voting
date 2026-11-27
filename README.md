@@ -70,6 +70,9 @@ New lecturers get: password = last 4 digits of their phone number.
 1. Put the folder in `C:\xampp\htdocs\SNUGM` and start Apache + MySQL in XAMPP.
 2. Create the database: import `database/schema.sql` in phpMyAdmin (it creates `snugm_voting`).
 3. Optional sample data: `C:\xampp\php\php.exe database\seed_somali_sample.php` (logins in `database/SAMPLE_LOGINS.md`).
-4. Email (Sign Up / Forgot Password codes): copy `config/mail.example.php` to `config/mail.php`
+4. Email (optional, not used for codes any more): copy `config/mail.example.php` to `config/mail.php`
    and fill in the Gmail address and Google App Password. `config/mail.php` is ignored by git, so secrets never reach GitHub.
-5. Open http://localhost/SNUGM/
+5. SMS (Sign Up / Forgot Password codes go by SMS to the student's Hormuud 61/77 number): copy `config/sms.example.php`
+   to `config/sms.php`. It starts in **test mode** (codes appear in Settings -> SMS Test Outbox); set `SMS_MODE` to `'gateway'`
+   and fill in the gateway URL/token when you have an SMS provider. `config/sms.php` is ignored by git.
+6. Open http://localhost/SNUGM/

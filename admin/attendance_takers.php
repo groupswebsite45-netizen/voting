@@ -64,7 +64,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
                         <div class="fw-bold fs-5" id="tk_name"></div>
                         <div class="small"><span class="text-muted">Faculty:</span> <strong id="tk_faculty"></strong> &middot; <span class="text-muted">Department:</span> <strong id="tk_department"></strong></div>
                         <div class="small text-muted">Student ID <span id="tk_sid" class="font-monospace"></span> &middot; Voter ID <span id="tk_vid" class="font-monospace"></span></div>
-                        <div class="small text-muted"><i class="bi bi-envelope"></i> <span id="tk_email"></span></div>
+                        <div class="small text-muted"><i class="bi bi-phone"></i> <span id="tk_phone"></span></div>
                     </div>
                 </div>
             </div>
@@ -111,7 +111,7 @@ function showStudent(s) {
     document.getElementById("tk_department").textContent = s.department;
     document.getElementById("tk_sid").textContent = s.student_id;
     document.getElementById("tk_vid").textContent = s.voter_id;
-    document.getElementById("tk_email").textContent = s.email || "not set";
+    document.getElementById("tk_phone").textContent = s.phone || "not set";
 }
 async function lookup() {
     const code = document.getElementById("tk_student").value.trim();
@@ -141,7 +141,7 @@ function openTaker(id) {
     input.value = t ? t.student_id : ""; input.readOnly = !!t;
     found = null;
     showStudent(t ? { photo: t.photo ? SJS.baseUrl + "/uploads/students/" + t.photo : (t.gender === "Female" ? SJS.baseUrl + "/img/Female_profile.png" : SJS.baseUrl + "/img/male_profile.jpg"),
-        name: t.student_name, email: t.email, faculty: t.faculty, department: t.department, student_id: t.student_id, voter_id: t.voter_id } : null);
+        name: t.student_name, phone: t.phone ? SJS.fmtPhone(t.phone) : "not set", faculty: t.faculty, department: t.department, student_id: t.student_id, voter_id: t.voter_id } : null);
     const keys = t ? t.scopes.map(s => s.key) : [];
     boxes().forEach(b => { b.checked = keys.includes(b.value); });
     document.getElementById("tk_status").value = t ? t.status : "Active";
@@ -166,7 +166,7 @@ $(function () {
             { data: "photo", orderable: false, searchable: false, render: (d, t, r) => `<img src="${d ? SJS.baseUrl + "/uploads/students/" + d : (r.gender === "Female" ? SJS.baseUrl + "/img/Female_profile.png" : SJS.baseUrl + "/img/male_profile.jpg")}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;">` },
             { data: "taker_code", render: d => `<span class="badge text-bg-light border font-monospace">${esc(d)}</span>` },
             { data: "student_id", render: d => `<code>${esc(d)}</code>` },
-            { data: "student_name", render: (d, t, r) => `<strong>${esc(d)}</strong><div class="small text-muted">${esc(r.email || "No email")}</div>` },
+            { data: "student_name", render: (d, t, r) => `<strong>${esc(d)}</strong><div class="small text-muted">${r.phone ? `<i class="bi bi-phone"></i> ${SJS.fmtPhone(r.phone)}` : "No phone"}</div>` },
             { data: "faculty", render: (d, t, r) => `${esc(d)}<div class="small text-muted">${esc(r.department)}</div>` },
             { data: "scopes", render: (s, t) => t === "display" ? s.map(x => `<span class="badge text-bg-light border me-1 mb-1">${esc(x.faculty)} &middot; ${esc(x.department)}</span>`).join("") : s.map(x => x.department).join(", ") },
             { data: "status", render: (s, t, r) => `<span class="badge bg-${s === "Active" ? "success" : "secondary"}">${s}</span>` + (r.student_status !== "Active" ? ` <span class="badge bg-danger" title="The student record is inactive">Student inactive</span>` : "") },

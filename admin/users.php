@@ -67,13 +67,13 @@ require_once __DIR__ . '/../includes/layout_start.php';
                         <div class="form-text">Shown to this user in their sidebar and profile.</div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Email</label>
-                        <input type="email" name="email" id="u_email" class="form-control" required maxlength="100" placeholder="admin@gmail.com">
+                        <label class="form-label">Telephone (Hormuud)</label>
+                        <input type="tel" name="phone" id="u_phone" class="form-control" required inputmode="tel" maxlength="16" placeholder="0615837586">
+                        <div class="form-text">61 or 77 number (9 or 10 digits). Forgot Password codes are sent to it by SMS.</div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Phone</label>
-                        <input type="text" name="phone" id="u_phone" class="form-control" required inputmode="numeric" maxlength="9" pattern="\d{9}" placeholder="615837586" title="Exactly 9 digits, e.g. 615837586">
-                        <div class="form-text">9 digits only, without country code or spaces.</div>
+                        <label class="form-label">Email <span class="text-muted small">(optional)</span></label>
+                        <input type="email" name="email" id="u_email" class="form-control" maxlength="100" placeholder="admin@gmail.com">
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Status</label>
@@ -103,7 +103,7 @@ document.getElementById("u_photo").addEventListener("change", function () {
     if (f.size > 2 * 1024 * 1024) { SJS.toast("Photo must be 2MB or smaller.", "error"); this.value = ""; return; }
     document.getElementById("uPhotoPreview").src = URL.createObjectURL(f);
 });
-document.getElementById("u_phone").addEventListener("input", function () { this.value = this.value.replace(/\D/g, "").slice(0, 9); });
+document.getElementById("u_phone").addEventListener("input", function () { this.value = this.value.replace(/[^\d+ ]/g, "").slice(0, 16); });
 
 function resetUserForm() {
     document.getElementById("userForm").reset();
@@ -129,7 +129,7 @@ function editAdmin(id) {
     document.getElementById("u_full_name").value = r.full_name || "";
     document.getElementById("u_position").value = r.position_title || "";
     document.getElementById("u_email").value = r.email || "";
-    document.getElementById("u_phone").value = r.phone || "";
+    document.getElementById("u_phone").value = r.phone ? "0" + r.phone : "";
     document.getElementById("u_status").value = r.status;
     document.getElementById("u_pwNote").classList.add("d-none");
     document.getElementById("uPhotoPreview").src = r.photo ? SJS.baseUrl + "/uploads/admins/" + r.photo : AVATAR;
@@ -165,7 +165,7 @@ $(function () {
             { data: "full_name", render: d => d ? esc(d) : "-" },
             { data: "position_title", render: d => d ? `<span class="badge text-bg-light border">${esc(d)}</span>` : "-" },
             { data: "email", render: d => d ? esc(d) : "-" },
-            { data: "phone", render: d => d || "-" },
+            { data: "phone", render: d => d ? SJS.fmtPhone(d) : "-" },
             { data: "status", render: s => `<span class="badge bg-${s === "Active" ? "success" : "secondary"}">${s}</span>` },
             { data: null, orderable: false, className: "no-print text-nowrap", render: (d, t, row) =>
                 `<div class="d-flex gap-1 text-nowrap">` +

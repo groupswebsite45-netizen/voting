@@ -371,6 +371,46 @@ function emailUsedBy(PDO $pdo, string $email, int $exceptUserId = 0): ?string
     return $role === 'admin' ? 'a Social Affairs Officer account' : 'a Student account';
 }
 
+/**
+ * Hormuud mobile number -> stored form "61xxxxxxx" / "77xxxxxxx" (9 digits), or null when invalid.
+ * Accepts 615837586, 0615837586, 252615837586, +252 61 583 7586, 061-583-7586 ...
+ */
+function normalizePhone(?string $raw): ?string
+{
+    $d = preg_replace('/\D/', '', (string) $raw);
+    if (strlen($d) === 12 && str_starts_with($d, '252')) $d = substr($d, 3);
+    if (strlen($d) === 10 && $d[0] === '0') $d = substr($d, 1);
+    return preg_match('/^(61|77)\d{7}$/', $d) ? $d : null;
+}
+
+/** The message shown when a phone number is not a valid Hormuud number. */
+const PHONE_RULE = 'Enter a Hormuud number starting with 61 or 77, e.g. 615837586 or 0615837586.';
+
+/** Display form: 061 583 7586 */
+function formatPhone(?string $phone): string
+{
+    $p = (string) $phone;
+    return strlen($p) === 9 ? '0' . substr($p, 0, 2) . ' ' . substr($p, 2, 3) . ' ' . substr($p, 5) : $p;
+}
+
+/** Masked for "the code was sent to ..." : 61*****86 */
+function maskPhone(?string $phone): string
+{
+    $p = (string) $phone;
+    return strlen($p) >= 4 ? substr($p, 0, 2) . str_repeat('*', strlen($p) - 4) . substr($p, -2) : $p;
+}
+
+/** "a Student account" / "a Social Affairs Officer account" for the user that already has this phone, or null. */
+function phoneUsedBy(PDO $pdo, ?string $phone, int $exceptUserId = 0): ?string
+{
+    if (!$phone) return null;
+    $s = $pdo->prepare('SELECT role FROM users WHERE phone = ? AND id != ? LIMIT 1');
+    $s->execute([$phone, $exceptUserId]);
+    $role = $s->fetchColumn();
+    if ($role === false) return null;
+    return $role === 'admin' ? 'a Social Affairs Officer account' : 'a Student account';
+}
+
 function flash(string $type, string $message): void
 {
     $_SESSION['flash'][] = ['type' => $type, 'message' => $message];

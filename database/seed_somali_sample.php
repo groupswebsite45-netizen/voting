@@ -63,7 +63,7 @@ $people = [
 ];
 $hash = password_hash(SAMPLE_PASSWORD, PASSWORD_DEFAULT);
 $voterPrefix = getSetting($pdo, 'voter_id_prefix', 'SNU26');
-$insUser = $pdo->prepare("INSERT INTO users (username, email, password, role, status, must_change_password, activated_at) VALUES (?, ?, ?, 'student', 'Active', 0, NOW())");
+$insUser = $pdo->prepare("INSERT INTO users (username, phone, password, role, status, must_change_password, activated_at) VALUES (?, ?, ?, 'student', 'Active', 0, NOW())");
 $insStu = $pdo->prepare("INSERT INTO students (voter_id, student_id, student_name, gender, class_id, section_id, batch_id, status, user_id) VALUES (?, ?, ?, ?, ?, ?, ?, 'Active', ?)");
 $students = [];   // name => row
 $n = 0;
@@ -72,9 +72,9 @@ foreach ($people as $code => $list) {
     foreach ($list as [$name, $gender]) {
         $n++;
         $sid = sprintf('SNU2026%03d', $n);
-        $parts = explode(' ', strtolower($name));
-        $email = $parts[0] . '.' . end($parts) . $n . '@example.com';
-        $insUser->execute([$sid, $email, $hash]);
+        // Sample Hormuud numbers (test mode only): odd students 61 50000xx, even students 77 50000xx.
+        $phone = ($n % 2 ? '61' : '77') . '50000' . sprintf('%02d', $n);
+        $insUser->execute([$sid, $phone, $hash]);
         $uid = (int) $pdo->lastInsertId();
         $voterId = generateUniqueCode($pdo, 'students', 'voter_id', $voterPrefix, 50, 6);
         $insStu->execute([$voterId, $sid, $name, $gender, $b['class_id'], $b['section_id'], $b['id'], $uid]);

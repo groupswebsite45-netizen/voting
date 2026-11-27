@@ -34,17 +34,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'login')
     }
 } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     requireCsrf();
+    $phone = normalizePhone($_POST['phone'] ?? '');
     $email = strtolower(trim((string) ($_POST['email'] ?? '')));
-    $phone = trim((string) ($_POST['phone'] ?? ''));
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100) {
-        $formError = 'Please enter a valid email address.';
-    } elseif ($phone !== '' && !preg_match('/^\d{9}$/', $phone)) {
-        $formError = 'Phone must be exactly 9 digits (for example 615837586).';
-    } elseif ($by = emailUsedBy($pdo, $email, (int) $user['id'])) {
+    if (!$phone) {
+        $formError = PHONE_RULE;
+    } elseif ($by = phoneUsedBy($pdo, $phone, (int) $user['id'])) {
+        $formError = "This phone number is already used by {$by}.";
+    } elseif ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100)) {
+        $formError = 'Please enter a valid email address, or leave it empty.';
+    } elseif ($email !== '' && ($by = emailUsedBy($pdo, $email, (int) $user['id']))) {
         $formError = "This email is already used by {$by}.";
     } else {
-        $pdo->prepare('UPDATE users SET email = ?, phone = ? WHERE id = ?')->execute([$email, $phone !== '' ? $phone : null, $user['id']]);
-        flash('success', 'Your contact details were saved. You can now use "Forgot Password?" with ' . $email . '.');
+        $pdo->prepare('UPDATE users SET phone = ?, email = ? WHERE id = ?')->execute([$phone, $email !== '' ? $email : null, $user['id']]);
+        flash('success', 'Your contact details were saved. "Forgot Password?" now sends the code by SMS to ' . formatPhone($phone) . '.');
         redirect(BASE_URL . '/admin/profile.php');
     }
 }
@@ -103,20 +105,21 @@ require_once __DIR__ . '/../includes/layout_start.php';
         <div class="card rounded-4 flex-grow-1">
             <div class="card-body">
                 <h6 class="fw-bold mb-1"><i class="bi bi-envelope-at"></i> Contact details</h6>
-                <p class="text-muted small">Your email is used to reset your password with a code (Forgot Password).</p>
-                <?php if (empty($user['email'])): ?>
-                    <div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle"></i> No email yet — add one so you can recover your account.</div>
+                <p class="text-muted small">Your Hormuud number receives the SMS code when you use "Forgot Password?".</p>
+                <?php if (empty($user['phone'])): ?>
+                    <div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle"></i> No phone number yet — add your 61 / 77 number so you can recover your account.</div>
                 <?php endif; ?>
                 <?php if ($formError): ?><div class="alert alert-danger py-2"><?= e($formError) ?></div><?php endif; ?>
                 <form method="post" novalidate>
                     <?= csrfField() ?>
                     <div class="mb-3">
-                        <label class="form-label" for="pf_email">Email</label>
-                        <input type="email" name="email" id="pf_email" class="form-control" maxlength="100" required placeholder="you@gmail.com" value="<?= e($_POST['email'] ?? $user['email'] ?? '') ?>">
+                        <label class="form-label" for="pf_phone">Telephone (Hormuud)</label>
+                        <input type="tel" name="phone" id="pf_phone" class="form-control" inputmode="tel" maxlength="16" required placeholder="0615837586" value="<?= e($_POST['phone'] ?? ($user['phone'] ? '0' . $user['phone'] : '')) ?>">
+                        <div class="form-text">61 or 77 number, 9 or 10 digits (e.g. 615837586 or 0615837586).</div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label" for="pf_phone">Phone <span class="text-muted small">(optional, 9 digits)</span></label>
-                        <input type="text" name="phone" id="pf_phone" class="form-control" inputmode="numeric" maxlength="9" placeholder="615837586" value="<?= e($_POST['phone'] ?? $user['phone'] ?? '') ?>">
+                        <label class="form-label" for="pf_email">Email <span class="text-muted small">(optional)</span></label>
+                        <input type="email" name="email" id="pf_email" class="form-control" maxlength="100" placeholder="you@gmail.com" value="<?= e($_POST['email'] ?? $user['email'] ?? '') ?>">
                     </div>
                     <button class="btn btn-primary"><i class="bi bi-save"></i> Save</button>
                 </form>

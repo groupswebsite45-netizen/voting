@@ -127,7 +127,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
                             <div class="fw-semibold" id="previewName"></div>
                             <div class="text-muted" id="previewClass"></div>
                             <div class="text-muted" id="previewBatch"></div>
-                            <div class="text-muted" id="previewEmail"></div>
+                            <div class="text-muted" id="previewPhone"></div>
                         </div>
                     </div>
                     <div class="mb-2">
@@ -252,7 +252,7 @@ function showStudentPreview(s) {
     document.getElementById("previewPhoto").src = s.photo ? SJS.baseUrl + "/uploads/students/" + s.photo : (s.gender === "Female" ? SJS.baseUrl + "/img/Female_profile.png" : SJS.baseUrl + "/img/male_profile.jpg");
     document.getElementById("previewName").textContent = s.student_name + " (" + s.student_id + ")";
     document.getElementById("previewClass").textContent = s.class_name + " - " + s.section_name;
-    document.getElementById("previewEmail").textContent = "Email: " + (s.email || "not set");
+    document.getElementById("previewPhone").textContent = "Telephone: " + (s.phone ? SJS.fmtPhone(s.phone) : "not set");
     document.getElementById("previewBatch").textContent = "Batch: " + (s.batch_label || "No batch") + " · Semester: " + (s.semester || "-");
 }
 

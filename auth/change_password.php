@@ -16,15 +16,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $stmt->execute([currentUserId()]);
     $hash = $stmt->fetchColumn();
 
-    $newEmail = strtolower(trim((string) ($_POST['recovery_email'] ?? '')));
-    if ($newEmail !== '' && !filter_var($newEmail, FILTER_VALIDATE_EMAIL)) {
-        $error = 'Please enter a valid email address.';
-    } elseif ($newEmail !== '') {
-        $dup = $pdo->prepare('SELECT COUNT(*) FROM users WHERE email = ? AND id <> ?');
-        $dup->execute([$newEmail, currentUserId()]);
-        if ((int) $dup->fetchColumn() > 0) {
-            $error = 'This email is already used by another account.';
-        }
+    // Optional recovery phone for accounts that have none yet (Forgot Password sends the code by SMS).
+    $rawPhone = trim((string) ($_POST['recovery_phone'] ?? ''));
+    $newPhone = $rawPhone === '' ? null : normalizePhone($rawPhone);
+    if ($rawPhone !== '' && !$newPhone) {
+        $error = PHONE_RULE;
+    } elseif ($newPhone && ($by = phoneUsedBy($pdo, $newPhone, currentUserId()))) {
+        $error = "This phone number is already used by {$by}.";
     }
 
     if ($error) {
@@ -38,8 +36,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $update = $pdo->prepare('UPDATE users SET password = ?, must_change_password = 0 WHERE id = ?');
         $update->execute([password_hash($new, PASSWORD_DEFAULT), currentUserId()]);
-        if ($newEmail !== '') {
-            $pdo->prepare('UPDATE users SET email = ? WHERE id = ? AND (email IS NULL OR email = "")')->execute([$newEmail, currentUserId()]);
+        if ($newPhone) {
+            $pdo->prepare('UPDATE users SET phone = ? WHERE id = ? AND (phone IS NULL OR phone = "")')->execute([$newPhone, currentUserId()]);
         }
         logActivity($pdo, currentUserId(), 'Password Changed', 'User changed their password');
         flash('success', 'Password updated successfully.');
@@ -47,9 +45,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
-$stmt = $pdo->prepare('SELECT email FROM users WHERE id = ?');
+$stmt = $pdo->prepare('SELECT phone FROM users WHERE id = ?');
 $stmt->execute([currentUserId()]);
-$hasEmail = (string) $stmt->fetchColumn() !== '';
+$hasPhone = (string) $stmt->fetchColumn() !== '';
 $schoolName = getSetting($pdo, 'school_name', 'Somali National University Galmudug Branch');
 ?>
 <!DOCTYPE html>
@@ -110,14 +108,14 @@ $schoolName = getSetting($pdo, 'school_name', 'Somali National University Galmud
                 </div>
             </div>
 
-            <?php if (!$hasEmail): ?>
+            <?php if (!$hasPhone): ?>
             <div class="lp-field">
-                <label for="recovery_email">Recovery Email <span class="text-muted fw-normal">(optional)</span></label>
+                <label for="recovery_phone">Recovery Phone (Hormuud) <span class="text-muted fw-normal">(optional)</span></label>
                 <div class="lp-input-group">
-                    <i class="fa-solid fa-envelope lp-icon"></i>
-                    <input type="email" name="recovery_email" id="recovery_email" class="form-control" placeholder="you@gmail.com" value="<?= e($_POST['recovery_email'] ?? '') ?>">
+                    <i class="fa-solid fa-mobile-screen-button lp-icon"></i>
+                    <input type="tel" name="recovery_phone" id="recovery_phone" class="form-control" placeholder="0615837586" maxlength="16" inputmode="tel" value="<?= e($_POST['recovery_phone'] ?? '') ?>">
                 </div>
-                <div class="form-text">Add your Gmail so you can reset your password with a code if you ever forget it.</div>
+                <div class="form-text">Add your 61 / 77 number so you can reset your password with an SMS code if you ever forget it.</div>
             </div>
             <?php endif; ?>
 

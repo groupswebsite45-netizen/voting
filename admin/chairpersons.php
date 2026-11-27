@@ -55,7 +55,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
                         <div class="small"><span class="text-muted">Faculty:</span> <strong id="ch_faculty"></strong> &middot; <span class="text-muted">Department:</span> <strong id="ch_department"></strong></div>
                         <div class="small"><span class="text-muted">Batch:</span> <strong id="ch_batch"></strong> &middot; <span class="text-muted">Semester:</span> <strong id="ch_semester"></strong></div>
                         <div class="small text-muted">Student ID <span id="ch_sid" class="font-monospace"></span> &middot; Voter ID <span id="ch_vid" class="font-monospace"></span></div>
-                        <div class="small text-muted"><i class="bi bi-envelope"></i> <span id="ch_email"></span></div>
+                        <div class="small text-muted"><i class="bi bi-phone"></i> <span id="ch_phone"></span></div>
                     </div>
                 </div>
             </div>
@@ -77,7 +77,7 @@ function showStudent(s) {
     document.getElementById("ch_card").classList.toggle("d-none", !s);
     if (!s) return;
     document.getElementById("ch_photo").src = s.photo;
-    [["ch_name", s.name], ["ch_faculty", s.faculty], ["ch_department", s.department], ["ch_batch", s.batch], ["ch_semester", s.semester], ["ch_sid", s.student_id], ["ch_vid", s.voter_id], ["ch_email", s.email]]
+    [["ch_name", s.name], ["ch_faculty", s.faculty], ["ch_department", s.department], ["ch_batch", s.batch], ["ch_semester", s.semester], ["ch_sid", s.student_id], ["ch_vid", s.voter_id], ["ch_phone", s.phone]]
         .forEach(([id, v]) => document.getElementById(id).textContent = v);
 }
 async function lookup() {
@@ -120,7 +120,7 @@ $(function () {
             { data: "photo", orderable: false, searchable: false, render: (d, t, r) => `<img src="${avatar(r)}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;">` },
             { data: "chair_code", render: d => `<span class="badge text-bg-light border font-monospace">${esc(d)}</span>` },
             { data: "student_id", render: d => `<code>${esc(d)}</code>` },
-            { data: "student_name", render: (d, t, r) => `<strong>${esc(d)}</strong><div class="small text-muted">${esc(r.email || "No email")}</div>` },
+            { data: "student_name", render: (d, t, r) => `<strong>${esc(d)}</strong><div class="small text-muted">${r.phone ? `<i class="bi bi-phone"></i> ${SJS.fmtPhone(r.phone)}` : "No phone"}</div>` },
             { data: "faculty", render: (d, t, r) => `${esc(d)}<div class="small text-muted">${esc(r.department)}</div>` },
             { data: "batch_label", render: d => esc(d) },
             { data: "semester", render: d => esc(d) },

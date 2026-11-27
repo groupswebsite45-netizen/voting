@@ -26,7 +26,7 @@ function findChairStudent(PDO $pdo, string $code): ?array
         "SELECT s.id, s.student_id, s.voter_id, s.student_name, s.gender, s.photo, s.status,
                 c.name AS faculty, sec.name AS department,
                 COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label, COALESCE(sm.name, '-') AS semester,
-                ch.id AS chair_id, u.email
+                ch.id AS chair_id, u.phone
          FROM students s JOIN classes c ON c.id = s.class_id JOIN sections sec ON sec.id = s.section_id
          LEFT JOIN batches b ON b.id = s.batch_id LEFT JOIN semesters sm ON sm.id = b.semester_id
          LEFT JOIN chairpersons ch ON ch.student_id = s.id
@@ -48,7 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'list') {
     $rows = $pdo->query(
         "SELECT ch.id, ch.chair_code, ch.status, ch.created_at, s.student_id, s.voter_id, s.student_name, s.gender, s.photo,
                 s.status AS student_status, c.name AS faculty, sec.name AS department,
-                COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label, COALESCE(sm.name, '-') AS semester, u.email
+                COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label, COALESCE(sm.name, '-') AS semester, u.phone
          FROM chairpersons ch
          JOIN students s ON s.id = ch.student_id LEFT JOIN users u ON u.id = s.user_id JOIN classes c ON c.id = s.class_id JOIN sections sec ON sec.id = s.section_id
          LEFT JOIN batches b ON b.id = s.batch_id LEFT JOIN semesters sm ON sm.id = b.semester_id
@@ -63,7 +63,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'lookup') {
     $st = findChairStudent($pdo, $code);
     if (!$st) $fail('No student found with this Student ID or Voter ID.', 404);
     jsonResponse(['success' => true, 'student' => [
-        'student_id' => $st['student_id'], 'voter_id' => $st['voter_id'], 'name' => $st['student_name'], 'email' => $st['email'] ?: 'not set',
+        'student_id' => $st['student_id'], 'voter_id' => $st['voter_id'], 'name' => $st['student_name'], 'phone' => $st['phone'] ? formatPhone($st['phone']) : 'not set',
         'faculty' => $st['faculty'], 'department' => $st['department'], 'batch' => $st['batch_label'], 'semester' => $st['semester'],
         'status' => $st['status'], 'already' => (bool) $st['chair_id'], 'candidate' => isOpenElectionCandidate($pdo, (int) $st['id']),
         'photo' => $st['photo'] ? UPLOAD_URL_STUDENTS . '/' . $st['photo'] : defaultAvatarUrl($st['gender']),

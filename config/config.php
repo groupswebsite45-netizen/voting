@@ -44,6 +44,8 @@ require_once BASE_PATH . '/config/database.php';
 require_once BASE_PATH . (is_file(BASE_PATH . '/config/mail.php') ? '/config/mail.php' : '/config/mail.example.php');
 require_once BASE_PATH . '/includes/functions.php';
 require_once BASE_PATH . '/includes/mailer.php';
+require_once BASE_PATH . (is_file(BASE_PATH . '/config/sms.php') ? '/config/sms.php' : '/config/sms.example.php');
+require_once BASE_PATH . '/includes/sms.php';
 require_once BASE_PATH . '/includes/csrf.php';
 require_once BASE_PATH . '/includes/auth.php';
 require_once BASE_PATH . '/includes/permissions.php';

@@ -64,42 +64,66 @@ require_once __DIR__ . '/../includes/layout_start.php';
     </div>
 </div>
 
+<?php
+$smsRows = [];
+try { $smsRows = $pdo->query('SELECT phone, message, mode, status, error, created_at FROM sms_outbox ORDER BY id DESC LIMIT 25')->fetchAll(); } catch (Throwable $e) {}
+?>
 <div class="card rounded-4 mt-3">
     <div class="card-body">
-        <h6 class="fw-bold mb-1"><i class="bi bi-envelope-at"></i> Email Service (Gmail SMTP)</h6>
-        <p class="text-muted small mb-2">Sends the "Forgot Password" codes to students' emails. Set it up in <code>config/mail.php</code> (Gmail address + App Password). Free Gmail sends about 500 emails per day.</p>
+        <h6 class="fw-bold mb-1"><i class="bi bi-phone"></i> SMS Service (Hormuud)</h6>
+        <p class="text-muted small mb-2">Sign Up and Forgot Password codes are sent by SMS to the student's 61 / 77 number. Settings are in <code>config/sms.php</code>.</p>
         <div class="mb-3">
-            <?php if (mailConfigured()): ?>
-                <span class="badge bg-success"><i class="bi bi-check-circle"></i> Configured</span>
-                <span class="small text-muted ms-1">Sender: <strong><?= e(MAIL_USERNAME) ?></strong></span>
+            <?php if (smsMode() === 'test'): ?>
+                <span class="badge bg-warning text-dark"><i class="bi bi-flask"></i> Test mode</span>
+                <span class="small text-muted ms-1">No real SMS is sent. Every code appears in the <strong>SMS Test Outbox</strong> below. Set <code>SMS_MODE</code> to <code>'gateway'</code> once you have an SMS gateway.</span>
             <?php else: ?>
-                <span class="badge bg-warning text-dark"><i class="bi bi-exclamation-triangle"></i> Not set up</span>
-                <span class="small text-muted ms-1">Forgot Password will not work until the Gmail address and App Password are added.</span>
+                <span class="badge bg-success"><i class="bi bi-check-circle"></i> Gateway mode</span>
+                <span class="small text-muted ms-1">Real SMS are sent through <strong><?= e(parse_url(SMS_GATEWAY_URL, PHP_URL_HOST) ?: 'the gateway') ?></strong>.</span>
             <?php endif; ?>
         </div>
-        <div id="mailAlert"></div>
-        <form id="mailTestForm" class="row g-2 align-items-end" style="max-width:560px;">
+        <div id="smsAlert"></div>
+        <form id="smsTestForm" class="row g-2 align-items-end" style="max-width:560px;">
             <div class="col-8">
-                <label class="form-label small">Send a test email to</label>
-                <input type="email" name="to" class="form-control" placeholder="your@email.com" required>
+                <label class="form-label small">Send a test SMS to</label>
+                <input type="tel" name="to" class="form-control" placeholder="0615837586" maxlength="16" inputmode="tel" required>
             </div>
-            <div class="col-4"><button class="btn btn-outline-primary w-100" id="btnTestMail"><i class="bi bi-send"></i> Send Test Email</button></div>
+            <div class="col-4"><button class="btn btn-outline-primary w-100" id="btnTestSms"><i class="bi bi-send"></i> Send Test SMS</button></div>
         </form>
+
+        <h6 class="fw-bold mt-4 mb-2"><i class="bi bi-inbox"></i> SMS <?= smsMode() === 'test' ? 'Test Outbox' : 'Log' ?> <span class="text-muted small fw-normal">(last 25)</span></h6>
+        <div class="table-responsive">
+            <table class="table table-sm table-striped align-middle small mb-0">
+                <thead><tr><th>Time</th><th>Phone</th><th>Message</th><th>Status</th></tr></thead>
+                <tbody>
+                <?php if (!$smsRows): ?>
+                    <tr><td colspan="4" class="text-muted text-center py-3">No SMS yet.</td></tr>
+                <?php endif; ?>
+                <?php foreach ($smsRows as $r): ?>
+                    <tr>
+                        <td class="text-nowrap"><?= e(date('d M H:i:s', strtotime($r['created_at']))) ?></td>
+                        <td class="text-nowrap"><?= e(formatPhone($r['phone'])) ?></td>
+                        <td><?= e($r['message']) ?></td>
+                        <td><span class="badge <?= $r['status'] === 'Sent' ? 'bg-success' : ($r['status'] === 'Failed' ? 'bg-danger' : 'bg-warning text-dark') ?>" title="<?= e((string) $r['error']) ?>"><?= e($r['status']) ?></span></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
 
 <?php
 $extraScripts = '<script>
-document.getElementById("mailTestForm").addEventListener("submit", async function (ev) {
+document.getElementById("smsTestForm").addEventListener("submit", async function (ev) {
     ev.preventDefault();
-    const btn = document.getElementById("btnTestMail"); btn.disabled = true; btn.innerHTML = "Sending...";
-    const fd = new FormData(this); fd.append("action", "test_mail");
+    const btn = document.getElementById("btnTestSms"); btn.disabled = true; btn.innerHTML = "Sending...";
+    const fd = new FormData(this); fd.append("action", "test_sms");
     const res = await SJS.api(SJS.baseUrl + "/api/settings.php", { method: "POST", body: fd });
-    btn.disabled = false; btn.innerHTML = `<i class="bi bi-send"></i> Send Test Email`;
+    btn.disabled = false; btn.innerHTML = `<i class="bi bi-send"></i> Send Test SMS`;
     const box = document.createElement("div");
     box.className = "alert py-2 alert-" + (res.success ? "success" : "danger");
     box.textContent = res.message;
-    document.getElementById("mailAlert").replaceChildren(box);
+    document.getElementById("smsAlert").replaceChildren(box); if (res.success) setTimeout(() => location.reload(), 1200);
 });
 document.getElementById("settingsForm").addEventListener("submit", async function (ev) {
     ev.preventDefault();

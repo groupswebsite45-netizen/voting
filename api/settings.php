@@ -9,7 +9,21 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 }
 requireCsrf();
 
-// "Send Test Email" button: checks the Gmail SMTP settings in config/mail.php.
+// "Send Test SMS" button: test mode stores it in the outbox, gateway mode really sends it.
+if (($_POST['action'] ?? '') === 'test_sms') {
+    $to = normalizePhone($_POST['to'] ?? '');
+    if (!$to) jsonResponse(['success' => false, 'message' => PHONE_RULE], 422);
+    $text = 'SNU-GM: Fariintan waa tijaabo. Nidaamka Codeynta Ardayda wuu diri karaa SMS. ' . date('d/m/Y H:i');
+    if (sendSms($pdo, $to, $text)) {
+        logActivity($pdo, currentUserId(), 'Test SMS', $to);
+        jsonResponse(['success' => true, 'message' => smsMode() === 'test'
+            ? 'Test mode: the SMS to ' . formatPhone($to) . ' was saved in the SMS Test Outbox (no real SMS was sent).'
+            : 'Test SMS sent to ' . formatPhone($to) . '.']);
+    }
+    jsonResponse(['success' => false, 'message' => 'Sending failed: ' . smsLastError()], 422);
+}
+
+// "Send Test Email" (kept for the optional Gmail setup in config/mail.php).
 if (($_POST['action'] ?? '') === 'test_mail') {
     $to = strtolower(trim($_POST['to'] ?? ''));
     if (!filter_var($to, FILTER_VALIDATE_EMAIL)) jsonResponse(['success' => false, 'message' => 'Enter a valid email address to send the test to.'], 422);

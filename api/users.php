@@ -20,8 +20,8 @@ if ($action === 'create' || $action === 'update') {
     $id = (int) ($_POST['id'] ?? 0);
     $username = trim($_POST['username'] ?? '');
     $fullName = trim($_POST['full_name'] ?? '');
-    $email = trim($_POST['email'] ?? '');
-    $phone = trim($_POST['phone'] ?? '');
+    $email = strtolower(trim($_POST['email'] ?? ''));
+    $phone = normalizePhone($_POST['phone'] ?? '');
     $position = trim($_POST['position_title'] ?? '');
     $status = ($_POST['status'] ?? 'Active') === 'Inactive' ? 'Inactive' : 'Active';
 
@@ -34,11 +34,11 @@ if ($action === 'create' || $action === 'update') {
     if ($position !== '' && !in_array($position, adminPositions(), true)) {
         jsonResponse(['success' => false, 'message' => 'Please choose a valid position.'], 422);
     }
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100) {
-        jsonResponse(['success' => false, 'message' => 'Please enter a valid email address.'], 422);
+    if (!$phone) {
+        fieldErrors(['phone' => PHONE_RULE]);
     }
-    if (!preg_match('/^\d{9}$/', $phone)) {
-        jsonResponse(['success' => false, 'message' => 'Phone must be exactly 9 digits (for example 615837586).'], 422);
+    if ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100)) {
+        fieldErrors(['email' => 'Please enter a valid email address, or leave it empty.']);
     }
     if ($id > 0 && $id === currentUserId() && $status === 'Inactive') {
         jsonResponse(['success' => false, 'message' => 'You cannot deactivate your own account.'], 422);
@@ -50,10 +50,9 @@ if ($action === 'create' || $action === 'update') {
         $uq->execute([$username]);
         if ((int) $uq->fetchColumn() > 0) $errs['username'] = 'This username is already in use.';
     }
-    $dup = $pdo->prepare('SELECT COUNT(*) FROM users WHERE role = "admin" AND phone = ? AND id != ?');
-    $dup->execute([$phone, $id]);
-    if ((int) $dup->fetchColumn() > 0) $errs['phone'] = 'Phone number is already in use by another Social Affairs Officer account.';
-    if ($by = emailUsedBy($pdo, $email, $id)) $errs['email'] = "Email address is already in use by {$by}.";
+    if ($by = phoneUsedBy($pdo, $phone, $id)) $errs['phone'] = "Phone number is already in use by {$by}.";
+    if ($email !== '' && ($by = emailUsedBy($pdo, $email, $id))) $errs['email'] = "Email address is already in use by {$by}.";
+    $email = $email !== '' ? $email : null;
     fieldErrors($errs);
 
     try {

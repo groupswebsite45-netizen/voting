@@ -14,7 +14,7 @@ $action = $_GET['action'] ?? $_POST['action'] ?? 'list';
 
 if ($action === 'list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     $rows = $pdo->query(
-        "SELECT cd.id, cd.candidate_id, st.student_id AS student_code, st.voter_id, su.email, cd.candidate_name, cd.gender, cd.position, cd.platform, cd.candidate_profile, cd.status, cd.photo, cd.student_id, cd.election_id, cd.position_id,
+        "SELECT cd.id, cd.candidate_id, st.student_id AS student_code, st.voter_id, su.phone, cd.candidate_name, cd.gender, cd.position, cd.platform, cd.candidate_profile, cd.status, cd.photo, cd.student_id, cd.election_id, cd.position_id,
                 c.name AS class_name, sec.name AS section_name, cd.class_id, cd.section_id,
                 e.election_name, pos.name AS position_name, COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label, COALESCE(sm.name, '-') AS semester
          FROM candidates cd
@@ -35,7 +35,7 @@ if ($action === 'lookup' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     $stmt = $pdo->prepare(
         "SELECT s.id, s.student_id, s.student_name, s.gender, s.class_id, s.section_id, s.photo, s.status,
                 c.name AS class_name, sec.name AS section_name, COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label, COALESCE(sm.name, '-') AS semester
-, u.email
+, u.phone
          FROM students s JOIN classes c ON c.id = s.class_id JOIN sections sec ON sec.id = s.section_id
          LEFT JOIN batches b ON b.id = s.batch_id LEFT JOIN semesters sm ON sm.id = b.semester_id
          LEFT JOIN users u ON u.id = s.user_id

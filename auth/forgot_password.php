@@ -1,4 +1,10 @@
 <?php
+/**
+ * Forgot Password (students and the Social Affairs Officer):
+ *   1. Student ID / Username
+ *   2. a 6-digit code is sent by SMS to the account's Hormuud number (shown masked: 61*****86)
+ *   3. the code is typed, then a new password is chosen
+ */
 require_once __DIR__ . '/../config/config.php';
 require_once __DIR__ . '/../includes/otp.php';
 
@@ -10,27 +16,18 @@ const RESET = 'reset';
 
 $error = null;
 $info = null;
-$step = $_SESSION['pr_step'] ?? 'email';
+$step = $_SESSION['pr_step'] ?? 'account';
+if (!in_array($step, ['account', 'otp', 'password'], true)) $step = 'account';
 
 function clearResetSession(): void
 {
-    unset($_SESSION['pr_step'], $_SESSION['pr_user'], $_SESSION['pr_email'], $_SESSION['pr_verified']);
+    unset($_SESSION['pr_step'], $_SESSION['pr_user'], $_SESSION['pr_phone'], $_SESSION['pr_verified']);
 }
 
-/** Emails a reset code. A student whose account is not activated gets a "use Sign Up" note instead. */
-function issueResetOtp(PDO $pdo, array $user): bool
+function sendResetCode(PDO $pdo, int $userId, string $phone): bool
 {
-    $name = $user['student_name'] ?: ($user['full_name'] ?: $user['username']);
-    if ($user['role'] === 'student' && empty($user['activated_at'])) {
-        $html = emailFrame($name,
-            '<p>Account-kaaga ardayga weli lama hawlgelin, sidaas darteed ma jiro password dib loo dejiyo.</p>'
-            . '<p>Fur bogga login-ka oo riix <strong>Sign Up</strong>. Kadib geli Student ID-gaaga (' . e($user['username']) . ') iyo email-kan si aad u hawlgeliso account-kaaga.</p>');
-        return sendMail($user['email'], 'Account-kaaga ku hawlgeli Sign Up', $html);
-    }
-    $otp = otpCreate($pdo, (int) $user['id'], RESET);
-    $html = otpEmailHtml($name, 'Isticmaal code-kan si aad dib ugu dejiso password-kaaga Nidaamka Codeynta Ardayda:', $otp,
-        'Haddii aadan adigu codsan, iska dhaaf email-kan. Password-kaagu sidiisii ayuu ahaanayaa.');
-    return sendMail($user['email'], 'Code-ka dib-u-dejinta password-kaaga', $html);
+    $otp = otpCreate($pdo, $userId, RESET);
+    return sendSms($pdo, $phone, otpSmsText(RESET, $otp));
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -42,42 +39,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(BASE_URL . '/auth/forgot_password.php');
     }
 
-    if ($action === 'send' || ($action === 'resend' && $step === 'otp')) {
-        if ($action === 'send') {
-            $email = strtolower(trim($_POST['email'] ?? ''));
-            if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-                $error = 'Please enter a valid email address.';
-            }
+    // ---- Step 1 -> 2: find the account, send the code by SMS ----
+    if ($action === 'send' && $step === 'account') {
+        $login = trim((string) ($_POST['login'] ?? ''));
+        if ($login === '') {
+            $error = 'Enter your Student ID or username.';
         } else {
-            $email = $_SESSION['pr_email'] ?? '';
-        }
-        if (!$error && !mailConfigured()) {
-            $error = 'The email service is not set up yet. Please contact the Social Affairs Office.';
-        }
-        if (!$error) {
-            $stmt = $pdo->prepare("SELECT u.id, u.username, u.full_name, u.email, u.role, u.activated_at, s.student_name
-                                   FROM users u LEFT JOIN students s ON s.user_id = u.id WHERE u.email = ? AND u.status = 'Active' LIMIT 1");
-            $stmt->execute([$email]);
+            $stmt = $pdo->prepare("SELECT id, username, role, status, phone, activated_at FROM users WHERE username = ? LIMIT 1");
+            $stmt->execute([$login]);
             $user = $stmt->fetch();
-            $sent = true;
-            if ($user) {
-                if (otpTooSoon($pdo, (int) $user['id'], RESET)) {
-                    $error = 'A code was just sent. Please wait a minute before requesting another.';
-                } else {
-                    $sent = issueResetOtp($pdo, $user);
-                    logActivity($pdo, (int) $user['id'], 'Password Reset Requested', 'OTP emailed');
-                }
-            }
-            if (!$error && !$sent) {
-                $error = 'We could not send the email right now. Please try again later or contact the Social Affairs Office.';
-            }
-            if (!$error) {
-                // Same answer whether or not the email exists, so accounts cannot be probed.
+            if (!$user) {
+                $error = 'No account has this Student ID or username.';
+            } elseif ($user['status'] !== 'Active') {
+                $error = 'This account is inactive. Please contact the Social Affairs Office.';
+            } elseif ($user['role'] === 'student' && empty($user['activated_at'])) {
+                $error = 'This account is not activated yet, so there is no password to reset. Use "Sign Up" on the login page to activate it.';
+            } elseif (!normalizePhone($user['phone'])) {
+                $error = 'No telephone number is registered for this account. Please contact the Social Affairs Office.';
+            } elseif (otpTooSoon($pdo, (int) $user['id'], RESET)) {
+                $error = 'A code was just sent. Please wait a minute before requesting another.';
+            } elseif (!sendResetCode($pdo, (int) $user['id'], $user['phone'])) {
+                $error = 'We could not send the SMS right now. Please try again later or contact the Social Affairs Office.';
+            } else {
+                logActivity($pdo, (int) $user['id'], 'Password Reset Requested', 'OTP sent by SMS');
                 $_SESSION['pr_step'] = $step = 'otp';
-                $_SESSION['pr_email'] = $email;
-                $_SESSION['pr_user'] = $user ? (int) $user['id'] : 0;
-                $info = 'If this email belongs to an account, a 6-digit code has been sent to it.';
+                $_SESSION['pr_user'] = (int) $user['id'];
+                $_SESSION['pr_phone'] = $user['phone'];
+                $info = 'A 6-digit code has been sent by SMS to ' . maskPhone($user['phone']) . '.';
             }
+        }
+    } elseif ($action === 'resend' && $step === 'otp') {
+        $uid = (int) ($_SESSION['pr_user'] ?? 0);
+        if (otpTooSoon($pdo, $uid, RESET)) {
+            $error = 'Please wait a minute before requesting another code.';
+        } elseif (!sendResetCode($pdo, $uid, (string) ($_SESSION['pr_phone'] ?? ''))) {
+            $error = 'We could not send the SMS right now. Please try again later.';
+        } else {
+            $info = 'A new code has been sent. Use the newest code only.';
         }
     } elseif ($action === 'verify' && $step === 'otp') {
         $uid = (int) ($_SESSION['pr_user'] ?? 0);
@@ -92,7 +90,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $confirm = (string) ($_POST['confirm_password'] ?? '');
         if (!$uid || empty($_SESSION['pr_verified']) || time() - $_SESSION['pr_verified'] > OTP_VERIFIED_SECONDS) {
             clearResetSession();
-            $step = 'email';
+            $step = 'account';
             $error = 'Your reset session expired. Please start again.';
         } elseif ($problem = passwordProblem($new, $confirm)) {
             $error = $problem;
@@ -100,7 +98,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $pdo->prepare('UPDATE users SET password = ?, must_change_password = 0, failed_attempts = 0, locked_until = NULL WHERE id = ?')
                 ->execute([password_hash($new, PASSWORD_DEFAULT), $uid]);
             $pdo->prepare('DELETE FROM remember_tokens WHERE user_id = ?')->execute([$uid]);
-            logActivity($pdo, $uid, 'Password Reset', 'Password reset with email OTP');
+            logActivity($pdo, $uid, 'Password Reset', 'Password reset with SMS OTP');
             clearResetSession();
             redirect(BASE_URL . '/auth/login.php?reset=1');
         }
@@ -108,14 +106,14 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $schoolName = getSetting($pdo, 'school_name', 'Somali National University Galmudug Branch');
-$maskedEmail = isset($_SESSION['pr_email']) ? maskEmail($_SESSION['pr_email']) : '';
-$titles = ['email' => 'Forgot Password?', 'otp' => 'Enter the Code', 'password' => 'Set a New Password'];
+$maskedPhone = isset($_SESSION['pr_phone']) ? maskPhone($_SESSION['pr_phone']) : '';
+$titles = ['account' => 'Forgot Password?', 'otp' => 'Enter the Code', 'password' => 'Set a New Password'];
 $subtitles = [
-    'email' => 'Enter the email on your account and we will send you a 6-digit code.',
-    'otp' => 'We sent a 6-digit code to ' . $maskedEmail . '. It expires in ' . OTP_MINUTES . ' minutes.',
+    'account' => 'Enter your Student ID (or username) and we will send a 6-digit code by SMS to your registered Hormuud number.',
+    'otp' => 'We sent a 6-digit code by SMS to ' . $maskedPhone . '. It expires in ' . OTP_MINUTES . ' minutes.',
     'password' => 'Code verified. Choose a new password for your account.',
 ];
-$icons = ['email' => 'envelope', 'otp' => 'envelope-circle-check', 'password' => 'key'];
+$icons = ['account' => 'lock', 'otp' => 'mobile-screen-button', 'password' => 'key'];
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -144,18 +142,18 @@ $icons = ['email' => 'envelope', 'otp' => 'envelope-circle-check', 'password' =>
         <?php if ($error): ?><div class="alert alert-danger py-2"><?= e($error) ?></div><?php endif; ?>
         <?php if ($info): ?><div class="alert alert-success py-2"><?= e($info) ?></div><?php endif; ?>
 
-        <?php if ($step === 'email'): ?>
+        <?php if ($step === 'account'): ?>
         <form method="post" novalidate>
             <?= csrfField() ?>
             <input type="hidden" name="action" value="send">
             <div class="lp-field">
-                <label for="email">Email Address</label>
+                <label for="login">Student ID or Username</label>
                 <div class="lp-input-group">
-                    <i class="fa-solid fa-envelope lp-icon"></i>
-                    <input type="email" name="email" id="email" class="form-control" placeholder="you@gmail.com" required autofocus value="<?= e($_POST['email'] ?? '') ?>">
+                    <i class="fa-solid fa-id-card lp-icon"></i>
+                    <input type="text" name="login" id="login" class="form-control" placeholder="e.g. SNU2026006" maxlength="50" required autofocus value="<?= e($_POST['login'] ?? '') ?>">
                 </div>
             </div>
-            <button type="submit" class="lp-btn-submit">Send Code <i class="fa-solid fa-paper-plane"></i></button>
+            <button type="submit" class="lp-btn-submit">Send Code by SMS <i class="fa-solid fa-paper-plane"></i></button>
         </form>
 
         <?php elseif ($step === 'otp'): ?>
@@ -173,9 +171,12 @@ $icons = ['email' => 'envelope', 'otp' => 'envelope-circle-check', 'password' =>
         </form>
         <form method="post" class="d-flex justify-content-between mt-3 small">
             <?= csrfField() ?>
-            <button type="submit" name="action" value="restart" class="btn btn-link p-0 text-decoration-none"><i class="fa-solid fa-arrow-left"></i> Change email</button>
+            <button type="submit" name="action" value="restart" class="btn btn-link p-0 text-decoration-none"><i class="fa-solid fa-arrow-left"></i> Start again</button>
             <button type="submit" name="action" value="resend" class="btn btn-link p-0 text-decoration-none">Resend code</button>
         </form>
+        <?php if (smsMode() === 'test'): ?>
+        <p class="small text-warning-emphasis bg-warning-subtle rounded p-2 mt-3 mb-0"><i class="fa-solid fa-flask"></i> <b>Test mode:</b> no real SMS is sent yet. The Social Affairs Office can read the code in Settings &rarr; SMS Test Outbox.</p>
+        <?php endif; ?>
 
         <?php else: ?>
         <form method="post" novalidate>

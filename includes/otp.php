@@ -1,6 +1,6 @@
 <?php
 /**
- * Email one-time codes (OTP) shared by Sign Up (account activation) and Forgot Password.
+ * One-time codes (OTP, sent by SMS) shared by Sign Up (account activation) and Forgot Password.
  * Codes are stored hashed in password_resets, one live code per user + purpose.
  */
 
@@ -23,7 +23,7 @@ function otpTooSoon(PDO $pdo, int $userId, string $purpose): bool
     return (int) $s->fetchColumn() > 0;
 }
 
-/** Creates a new 6-digit code (replacing any older one) and returns it in plain text for the email. */
+/** Creates a new 6-digit code (replacing any older one) and returns it in plain text for the SMS. */
 function otpCreate(PDO $pdo, int $userId, string $purpose): string
 {
     $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
@@ -37,7 +37,7 @@ function otpCreate(PDO $pdo, int $userId, string $purpose): string
 function otpVerify(PDO $pdo, int $userId, string $purpose, string $typed): ?string
 {
     $code = preg_replace('/\D/', '', $typed);
-    if (strlen($code) !== 6) return 'Enter the 6-digit code from your email.';
+    if (strlen($code) !== 6) return 'Enter the 6-digit code from the SMS.';
     $s = $pdo->prepare('SELECT id, otp_hash, attempts, (expires_at < NOW()) AS expired FROM password_resets WHERE user_id = ? AND purpose = ? ORDER BY id DESC LIMIT 1');
     $s->execute([$userId, $purpose]);
     $row = $s->fetch();

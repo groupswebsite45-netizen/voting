@@ -1,8 +1,8 @@
 <?php
 /**
  * Student Sign Up = activating the account the Social Affairs Office already registered.
- *   1. Student ID + the email the office registered
- *   2. a 6-digit code (OTP) is emailed
+ *   1. Student ID
+ *   2. a 6-digit code (OTP) is sent by SMS to the Hormuud number the office registered
  *   3. the student types the code
  *   4. New Password + Confirm Password -> the account is activated and can log in
  * Only registered, active students whose account is not activated yet can sign up.
@@ -22,7 +22,7 @@ $step = $_SESSION['su_step'] ?? 'details';
 
 function clearSignupSession(): void
 {
-    unset($_SESSION['su_step'], $_SESSION['su_user'], $_SESSION['su_email'], $_SESSION['su_name'], $_SESSION['su_sid'], $_SESSION['su_vid'], $_SESSION['su_verified']);
+    unset($_SESSION['su_step'], $_SESSION['su_user'], $_SESSION['su_phone'], $_SESSION['su_name'], $_SESSION['su_sid'], $_SESSION['su_vid'], $_SESSION['su_verified']);
 }
 
 /** The registered student + login account for this Student ID, or null. */
@@ -30,7 +30,7 @@ function findSignupStudent(PDO $pdo, string $studentId): ?array
 {
     $s = $pdo->prepare(
         "SELECT s.student_id, s.voter_id, s.student_name, s.status AS student_status,
-                u.id AS user_id, u.email, u.status AS user_status, u.activated_at
+                u.id AS user_id, u.phone, u.status AS user_status, u.activated_at
          FROM students s JOIN users u ON u.id = s.user_id AND u.role = 'student'
          WHERE s.student_id = ? LIMIT 1"
     );
@@ -38,12 +38,10 @@ function findSignupStudent(PDO $pdo, string $studentId): ?array
     return $s->fetch() ?: null;
 }
 
-function sendSignupCode(PDO $pdo, int $userId, string $email, string $name): bool
+function sendSignupCode(PDO $pdo, int $userId, string $phone): bool
 {
     $otp = otpCreate($pdo, $userId, SIGNUP);
-    $html = otpEmailHtml($name, 'Isticmaal code-kan si aad u hawlgeliso account-kaaga Nidaamka Codeynta Ardayda:', $otp,
-        'Haddii aadan adigu isku dayin Sign Up, iska dhaaf email-kan. Qofna ma isticmaali karo account-kaaga code-kan la&rsquo;aantiis.');
-    return sendMail($email, 'Code-ka hawlgelinta account-kaaga', $html);
+    return sendSms($pdo, $phone, otpSmsText(SIGNUP, $otp));
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -55,39 +53,35 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirect(BASE_URL . '/auth/signup.php');
     }
 
-    // ---- Step 1 -> 2: check Student ID + registered email, then email the code ----
+    // ---- Step 1 -> 2: check the Student ID, then send the code by SMS ----
     if ($action === 'send' && $step === 'details') {
         $sid = strtoupper(trim((string) ($_POST['student_id'] ?? '')));
-        $email = strtolower(trim((string) ($_POST['email'] ?? '')));
         $st = null;
         if ($sid === '') {
             $error = 'Enter your Student ID.';
-        } elseif (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
-            $error = 'Enter a valid email address.';
-        } elseif (!mailConfigured()) {
-            $error = 'The email service is not set up yet. Please contact the Social Affairs Office.';
         } else {
             $st = findSignupStudent($pdo, $sid);
-            if (!$st || strtolower((string) $st['email']) !== $email) {
-                // Same message for "no such student" and "wrong email", so details cannot be guessed one by one.
-                $error = 'No registered student matches this Student ID and email. Use the email the Social Affairs Office registered for you, or contact the office.';
+            if (!$st) {
+                $error = 'No registered student has this Student ID. Check it, or contact the Social Affairs Office.';
+            } elseif (!normalizePhone($st['phone'])) {
+                $error = 'No telephone number is registered for this Student ID. Please contact the Social Affairs Office to add your Hormuud number.';
             } elseif ($st['activated_at']) {
                 $error = 'This account is already activated. Please log in. If you forgot your password, use "Forgot Password?".';
             } elseif ($st['student_status'] !== 'Active' || $st['user_status'] !== 'Active') {
                 $error = 'This student account is inactive. Please contact the Social Affairs Office.';
             } elseif (otpTooSoon($pdo, (int) $st['user_id'], SIGNUP)) {
-                $error = 'A code was just sent to this email. Please wait a minute before requesting another.';
-            } elseif (!sendSignupCode($pdo, (int) $st['user_id'], $email, $st['student_name'])) {
-                $error = 'We could not send the email right now. Please try again later or contact the Social Affairs Office.';
+                $error = 'A code was just sent to your phone. Please wait a minute before requesting another.';
+            } elseif (!sendSignupCode($pdo, (int) $st['user_id'], $st['phone'])) {
+                $error = 'We could not send the SMS right now. Please try again later or contact the Social Affairs Office.';
             } else {
-                logActivity($pdo, (int) $st['user_id'], 'Sign Up Started', 'Activation code emailed');
+                logActivity($pdo, (int) $st['user_id'], 'Sign Up Started', 'Activation code sent by SMS');
                 $_SESSION['su_step'] = $step = 'otp';
                 $_SESSION['su_user'] = (int) $st['user_id'];
-                $_SESSION['su_email'] = $email;
+                $_SESSION['su_phone'] = $st['phone'];
                 $_SESSION['su_name'] = $st['student_name'];
                 $_SESSION['su_sid'] = $st['student_id'];
                 $_SESSION['su_vid'] = $st['voter_id'];
-                $info = 'A 6-digit code has been sent to your email.';
+                $info = 'A 6-digit code has been sent by SMS to ' . maskPhone($st['phone']) . '.';
             }
         }
     }
@@ -97,8 +91,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $uid = (int) ($_SESSION['su_user'] ?? 0);
         if (otpTooSoon($pdo, $uid, SIGNUP)) {
             $error = 'Please wait a minute before requesting another code.';
-        } elseif (!sendSignupCode($pdo, $uid, (string) $_SESSION['su_email'], (string) $_SESSION['su_name'])) {
-            $error = 'We could not send the email right now. Please try again later.';
+        } elseif (!sendSignupCode($pdo, $uid, (string) ($_SESSION['su_phone'] ?? ''))) {
+            $error = 'We could not send the SMS right now. Please try again later.';
         } else {
             $info = 'A new code has been sent. Use the newest code only.';
         }
@@ -143,15 +137,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 $schoolName = getSetting($pdo, 'school_name', 'Somali National University Galmudug Branch');
-$maskedEmail = isset($_SESSION['su_email']) ? maskEmail($_SESSION['su_email']) : '';
+$maskedPhone = isset($_SESSION['su_phone']) ? maskPhone($_SESSION['su_phone']) : '';
 $stepNo = ['details' => 1, 'otp' => 3, 'password' => 4][$step];
-$titles = ['details' => 'Student Sign Up', 'otp' => 'Verify Your Email', 'password' => 'Create Your Password'];
+$titles = ['details' => 'Student Sign Up', 'otp' => 'Verify Your Phone', 'password' => 'Create Your Password'];
 $subtitles = [
-    'details' => 'Activate the account the Social Affairs Office registered for you. Enter your Student ID and the email you gave the office.',
-    'otp' => 'We sent a 6-digit code to ' . $maskedEmail . '. It expires in ' . OTP_MINUTES . ' minutes.',
-    'password' => 'Hello ' . ($_SESSION['su_name'] ?? '') . '! Your email is verified. Choose your password.',
+    'details' => 'Activate the account the Social Affairs Office registered for you. Enter your Student ID and we will send a code by SMS to your registered Hormuud number.',
+    'otp' => 'We sent a 6-digit code by SMS to ' . $maskedPhone . '. It expires in ' . OTP_MINUTES . ' minutes.',
+    'password' => 'Hello ' . ($_SESSION['su_name'] ?? '') . '! Your phone is verified. Choose your password.',
 ];
-$icons = ['details' => 'user-plus', 'otp' => 'envelope-circle-check', 'password' => 'key'];
+$icons = ['details' => 'user-plus', 'otp' => 'mobile-screen-button', 'password' => 'key'];
 $stepLabels = [1 => 'Details', 2 => 'Code sent', 3 => 'Verify', 4 => 'Password'];
 ?>
 <!DOCTYPE html>
@@ -211,14 +205,8 @@ $stepLabels = [1 => 'Details', 2 => 'Code sent', 3 => 'Verify', 4 => 'Password']
                     <input type="text" name="student_id" id="student_id" class="form-control text-uppercase" placeholder="e.g. SNU2026006" maxlength="30" required autofocus value="<?= e($_POST['student_id'] ?? '') ?>">
                 </div>
             </div>
-            <div class="lp-field">
-                <label for="email">Registered Email</label>
-                <div class="lp-input-group">
-                    <i class="fa-solid fa-envelope lp-icon"></i>
-                    <input type="email" name="email" id="email" class="form-control" placeholder="The email you gave the office" maxlength="100" required value="<?= e($_POST['email'] ?? '') ?>">
-                </div>
-            </div>
-            <button type="submit" class="lp-btn-submit">Send Code <i class="fa-solid fa-paper-plane"></i></button>
+            <p class="small text-muted mb-3"><i class="fa-solid fa-mobile-screen-button"></i> The code goes by SMS to the Hormuud number (61 / 77) the Social Affairs Office registered for you.</p>
+            <button type="submit" class="lp-btn-submit">Send Code by SMS <i class="fa-solid fa-paper-plane"></i></button>
         </form>
 
         <?php elseif ($step === 'otp'): ?>
@@ -239,7 +227,11 @@ $stepLabels = [1 => 'Details', 2 => 'Code sent', 3 => 'Verify', 4 => 'Password']
             <button type="submit" name="action" value="restart" class="btn btn-link p-0 text-decoration-none"><i class="fa-solid fa-arrow-left"></i> Start again</button>
             <button type="submit" name="action" value="resend" class="btn btn-link p-0 text-decoration-none">Resend code</button>
         </form>
-        <p class="small text-muted mt-2 mb-0"><i class="fa-solid fa-circle-info"></i> Not in your Inbox? Check the Spam folder.</p>
+        <?php if (smsMode() === 'test'): ?>
+        <p class="small text-warning-emphasis bg-warning-subtle rounded p-2 mt-3 mb-0"><i class="fa-solid fa-flask"></i> <b>Test mode:</b> no real SMS is sent yet. The Social Affairs Office can read the code in Settings &rarr; SMS Test Outbox.</p>
+        <?php else: ?>
+        <p class="small text-muted mt-2 mb-0"><i class="fa-solid fa-circle-info"></i> No SMS after a minute? Check that your phone has signal, then press "Resend code".</p>
+        <?php endif; ?>
 
         <?php else: ?>
         <form method="post" novalidate>

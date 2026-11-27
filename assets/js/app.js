@@ -196,7 +196,13 @@ const SJS = (() => {
         return list;
     }
 
-    return { toast, api, showFieldErrors, clearFieldErrors, confirmAction, dataTableDefaults, bindClassStream, bindStreamFilter, fillBatchSelect, csrfToken, baseUrl, CREDIT, pdfCredit, excelCredit };
+    /** Stored Hormuud number 615837586 -> "061 583 7586" for display. */
+    function fmtPhone(p) {
+        p = String(p || '');
+        return p.length === 9 ? '0' + p.slice(0, 2) + ' ' + p.slice(2, 5) + ' ' + p.slice(5) : p;
+    }
+
+    return { fmtPhone, toast, api, showFieldErrors, clearFieldErrors, confirmAction, dataTableDefaults, bindClassStream, bindStreamFilter, fillBatchSelect, csrfToken, baseUrl, CREDIT, pdfCredit, excelCredit };
 })();
 
 /**

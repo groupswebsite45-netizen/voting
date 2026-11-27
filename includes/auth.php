@@ -26,7 +26,7 @@ function attemptLogin(PDO $pdo, string $username, string $password): array
 
     // A student registered by the office must first activate the account with Sign Up.
     if ($user['role'] === 'student' && empty($user['activated_at'])) {
-        return ['success' => false, 'message' => 'This account is not activated yet. Click "Sign Up" to activate it with your Student ID and registered email.'];
+        return ['success' => false, 'message' => 'This account is not activated yet. Click "Sign Up" to activate it with your Student ID (a code is sent by SMS to your phone).'];
     }
 
     if (!password_verify($password, $user['password'])) {

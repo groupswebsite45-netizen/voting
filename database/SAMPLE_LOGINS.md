@@ -41,4 +41,6 @@ Change these passwords before going live.
 Election: "SNU GALMUDUG STUDENT UNION ELECTION 2026" — Active, 14 Nov – 5 Dec 2026.
 Positions: Vice President (2 candidates), Student Union President (3).
 To vote a student must be **Present** today: 21 were marked Present and 3 Absent on 21 Nov 2026.
-Sample emails are `@example.com` addresses (no real inbox), so Forgot Password / Sign Up emails for them go nowhere.
+Sample phones: odd students `61 50000xx`, even students `77 50000xx` (e.g. SNU2026001 = 061 500 0001, SNU2026002 = 077 500 0002).
+SMS is in **test mode** (`config/sms.php`): Sign Up / Forgot Password codes are not really sent, they appear in **Settings -> SMS Test Outbox**.
+Before switching `SMS_MODE` to `'gateway'`, replace these sample numbers with the students' real numbers (or delete the sample students).

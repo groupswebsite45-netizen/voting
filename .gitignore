@@ -1,5 +1,6 @@
 # Secrets: real Gmail address + App Password (copy config/mail.example.php -> config/mail.php)
 config/mail.php
+config/sms.php
 
 # User uploads (student / candidate / officer photos) - keep only the school logo
 uploads/*

@@ -15,7 +15,7 @@ if ($action === 'list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     $eid = $election ? (int) $election['id'] : 0;
     $ballot = $eid ? electionBallotSize($pdo, $eid) : 0;
     $stmt = $pdo->prepare(
-        "SELECT s.id, s.voter_id, s.student_id, s.student_name, s.gender, s.status, s.photo, u.email, u.activated_at,
+        "SELECT s.id, s.voter_id, s.student_id, s.student_name, s.gender, s.status, s.photo, u.phone, u.activated_at,
                 c.name AS class_name, sec.name AS section_name, s.class_id, s.section_id,
                 s.batch_id, b.code AS batch_code, b.name AS batch_name, sm.name AS semester,
                 (SELECT a.status FROM attendance a WHERE a.student_id = s.id AND a.attendance_date = CURDATE() ORDER BY a.id DESC LIMIT 1) AS attendance,
@@ -82,16 +82,16 @@ if ($action === 'create' || $action === 'update') {
     $sectionId = (int) ($_POST['section_id'] ?? 0);
     $batchId = (int) ($_POST['batch_id'] ?? 0);
     $status = ($_POST['status'] ?? 'Active') === 'Inactive' ? 'Inactive' : 'Active';
-    $email = strtolower(trim($_POST['email'] ?? ''));
+    $phone = normalizePhone($_POST['phone'] ?? '');
 
     $errs = [];
-    if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 100) {
-        fieldErrors(['email' => 'Please enter a valid email address.']);
+    if (!$phone) {
+        fieldErrors(['phone' => PHONE_RULE]);
     }
-    // One email per account (it is also used for "Forgot Password").
+    // One phone per account (Sign Up and Forgot Password codes are sent to it by SMS).
     $ownUserId = 0;
     if ($id > 0) { $uq = $pdo->prepare('SELECT user_id FROM students WHERE id = ?'); $uq->execute([$id]); $ownUserId = (int) $uq->fetchColumn(); }
-    if ($by = emailUsedBy($pdo, $email, $ownUserId)) $errs['email'] = "Email address is already in use by {$by}.";
+    if ($by = phoneUsedBy($pdo, $phone, $ownUserId)) $errs['phone'] = "This phone number is already in use by {$by}.";
     $sidq = $pdo->prepare('SELECT COUNT(*) FROM students WHERE student_id = ? AND id != ?');
     $sidq->execute([$studentId, $id]);
     if ($studentId !== '' && (int) $sidq->fetchColumn() > 0) $errs['student_id'] = 'This Student ID is already in use.';
@@ -150,7 +150,7 @@ if ($action === 'create' || $action === 'update') {
             $sql .= ' WHERE id=?';
             $params[] = $id;
             $pdo->prepare($sql)->execute($params);
-            if ($ownUserId) $pdo->prepare('UPDATE users SET email = ? WHERE id = ?')->execute([$email, $ownUserId]);
+            if ($ownUserId) $pdo->prepare('UPDATE users SET phone = ? WHERE id = ?')->execute([$phone, $ownUserId]);
             logActivity($pdo, currentUserId(), 'Student Updated', "Student ID: {$studentId}");
             jsonResponse(['success' => true, 'message' => 'Student updated successfully.']);
         } else {
@@ -166,19 +166,19 @@ if ($action === 'create' || $action === 'update') {
             $newId = (int) $pdo->lastInsertId();
 
             // Login account for the student (username = Student ID). It is NOT activated: the student
-            // activates it with Sign Up (Student ID + this email -> email code -> own password).
+            // activates it with Sign Up (Student ID -> SMS code to this phone -> own password).
             // Until then the password is a random value nobody knows.
             $defaultHash = password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT);
             $userStmt = $pdo->prepare(
-                'INSERT INTO users (username, email, password, role, status, must_change_password, activated_at) VALUES (?,?,?,?,?,0,NULL)'
+                'INSERT INTO users (username, phone, password, role, status, must_change_password, activated_at) VALUES (?,?,?,?,?,0,NULL)'
             );
-            $userStmt->execute([$studentId, $email, $defaultHash, 'student', $status]);
+            $userStmt->execute([$studentId, $phone, $defaultHash, 'student', $status]);
             $userId = (int) $pdo->lastInsertId();
             $pdo->prepare('UPDATE students SET user_id = ? WHERE id = ?')->execute([$userId, $newId]);
 
             $pdo->commit();
             logActivity($pdo, currentUserId(), 'Student Created', "Student ID: {$studentId}, Voter ID: {$voterId}");
-            jsonResponse(['success' => true, 'message' => "Student added successfully. Voter ID: {$voterId}. The student activates the account with Sign Up on the login page (Student ID + {$email})."]);
+            jsonResponse(['success' => true, 'message' => "Student added successfully. Voter ID: {$voterId}. The student activates the account with Sign Up on the login page (Student ID; the code goes by SMS to " . formatPhone($phone) . ")."]);
         }
     } catch (RuntimeException $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
@@ -186,7 +186,7 @@ if ($action === 'create' || $action === 'update') {
     } catch (PDOException $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         error_log('Student save failed: ' . $e->getMessage());
-        $msg = (int) $e->getCode() === 23000 ? 'This Student ID or email already exists.' : 'Could not save student. Please try again.';
+        $msg = (int) $e->getCode() === 23000 ? 'This Student ID or phone number already exists.' : 'Could not save student. Please try again.';
         jsonResponse(['success' => false, 'message' => $msg], 422);
     }
 }

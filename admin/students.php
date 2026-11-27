@@ -154,9 +154,9 @@ require_once __DIR__ . '/../includes/layout_start.php';
                         <input type="text" name="student_name" id="f_student_name" class="form-control" placeholder="Ahmed Jama Abdi" required>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Email</label>
-                        <input type="email" name="email" id="f_email" class="form-control" placeholder="e.g. ahmed.jama@gmail.com" maxlength="100" required>
-                        <div class="form-text">Used to reset the password (Forgot Password). One email per student.</div>
+                        <label class="form-label">Telephone (Hormuud)</label>
+                        <input type="tel" name="phone" id="f_phone" class="form-control" placeholder="e.g. 0615837586 or 0775837586" maxlength="16" inputmode="tel" required>
+                        <div class="form-text">61 or 77 number. Sign Up and Forgot Password codes are sent to it by SMS. One number per student.</div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Gender</label>
@@ -295,7 +295,7 @@ function editStudent(row) {
     document.getElementById("f_id").value = row.id;
     document.getElementById("f_student_id").value = row.student_id;
     document.getElementById("f_student_name").value = row.student_name;
-    document.getElementById("f_email").value = row.email || "";
+    document.getElementById("f_phone").value = row.phone ? "0" + row.phone : "";
     classStreamPair.set(row.class_id, row.section_id);
     fillBatches(row.batch_id);
     document.getElementById("f_status").value = row.status;
@@ -308,7 +308,7 @@ function viewStudent(row) {
     const item = (k, v) => `<div class="col-6"><div class="text-muted small">${k}</div><div class="fw-semibold">${v}</div></div>`;
     document.getElementById("viewBody").innerHTML =
         `<div class="text-center mb-3"><img src="${row.photo ? SJS.baseUrl + "/uploads/students/" + row.photo : defaultAvatar(row.gender)}" style="width:96px;height:96px;border-radius:50%;object-fit:cover;"></div>` +
-        `<div class="row g-3">` + item("Student Name", row.student_name) + item("Email", row.email || "-") + item("Account", row.activated_at ? "Activated" : "Not activated (Sign Up pending)") + item("Gender", row.gender) + item("Student ID", row.student_id) +
+        `<div class="row g-3">` + item("Student Name", row.student_name) + item("Telephone", row.phone ? SJS.fmtPhone(row.phone) : "-") + item("Account", row.activated_at ? "Activated" : "Not activated (Sign Up pending)") + item("Gender", row.gender) + item("Student ID", row.student_id) +
         item("Voter ID", `${row.voter_id.slice(0, -5)}<strong><em>${row.voter_id.slice(-5)}</em></strong>`) + item("Faculty", row.class_name) + item("Department", row.section_name) + item("Batch", row.batch_label) + item("Semester", row.semester) +
         item("Attendance (today)", badge(row.attendance, "Present")) + item("Voting Status", vbadge(row.voting_status)) +
         item("Positions Voted", row.vote_count) + item("Voted At", row.voted_at || "&mdash;") + item("Status", badge(row.status, "Active")) + `</div>`;
@@ -336,14 +336,14 @@ function toggleStudent(id, name) {
 }
 
 
-const EXPORT_HEAD = ["#", "Student ID", "Voter ID", "Student Name", "Email", "Gender", "Faculty", "Department", "Batch", "Semester", "Attendance", "Voting Status", "Status"];
+const EXPORT_HEAD = ["#", "Student ID", "Voter ID", "Student Name", "Telephone", "Gender", "Faculty", "Department", "Batch", "Semester", "Attendance", "Voting Status", "Status"];
 const VOTER_COL = 2;
 // The PDF and the printed list carry only these columns (Excel keeps the full list above).
 const PDF_HEAD = ["#", "Student ID", "Voter ID", "Student Name", "Faculty", "Department", "Batch", "Voting Status"];
 
 function exportRows() {
     return studentsTable.rows({ search: "applied", order: "applied" }).data().toArray()
-        .map((r, i) => [i + 1, r.student_id, r.voter_id, r.student_name, r.email || "", r.gender, r.class_name, r.section_name, r.batch_label, r.semester, r.attendance, r.voting_status, r.status]);
+        .map((r, i) => [i + 1, r.student_id, r.voter_id, r.student_name, r.phone ? SJS.fmtPhone(r.phone) : "", r.gender, r.class_name, r.section_name, r.batch_label, r.semester, r.attendance, r.voting_status, r.status]);
 }
 function pdfRows() {
     // The PDF list is in alphabetical order of the student name (A to Z), numbered from 1.
@@ -520,7 +520,7 @@ $(function () {
             { data: "photo", render: (d, t, row) => `<img class="stu-photo" src="${d ? SJS.baseUrl + "/uploads/students/" + d : defaultAvatar(row.gender)}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;">`, orderable: false, searchable: false },
             { data: "student_id", render: (d, t) => t === "display" ? `<code>${d}</code>` : d },
             { data: "voter_id", render: (d, t) => t === "display" ? `<span class="badge text-bg-light border" style="color:#000;">${d.slice(0, -5)}<strong><em>${d.slice(-5)}</em></strong></span>` : d },
-            { data: "student_name", className: "col-name", render: (d, t, r) => t === "display" ? `<span class="name-cell" title="${d}">${d}</span>` + (r.email ? `<div class="small text-muted text-truncate" style="max-width:220px;">${r.email}</div>` : `<div class="small text-warning">No email</div>`) + (r.activated_at ? "" : `<span class="badge text-bg-warning" title="The student has not done Sign Up yet">Not activated</span>`) : d + " " + (r.email || "") },
+            { data: "student_name", className: "col-name", render: (d, t, r) => t === "display" ? `<span class="name-cell" title="${d}">${d}</span>` + (r.phone ? `<div class="small text-muted"><i class="bi bi-phone"></i> ${SJS.fmtPhone(r.phone)}</div>` : `<div class="small text-warning">No phone</div>`) + (r.activated_at ? "" : `<span class="badge text-bg-warning" title="The student has not done Sign Up yet">Not activated</span>`) : d + " " + (r.phone || "") + " 0" + (r.phone || "") },
             { data: "gender", render: (g, t) => t === "display" ? `<i class="bi bi-gender-${g === "Female" ? "female text-danger" : "male text-primary"}"></i> ${g}` : g },
             { data: "class_name" },
             { data: "section_name" },

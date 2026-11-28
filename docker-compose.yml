@@ -34,6 +34,11 @@ services:
       DB_NAME: snugm_v2
       DB_USER: root
       DB_PASS: voting_secret_password_2026
+      SJS_MAIL_USER: snugm.voting@gmail.com
+      SJS_MAIL_PASS: fdoauhkvcqwczftq
+      SJS_MAIL_HOST: smtp.gmail.com
+      SJS_MAIL_PORT: 465
+      SJS_MAIL_SECURE: ssl
     depends_on:
       db:
         condition: service_healthy

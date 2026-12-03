@@ -1,7 +1,8 @@
 <?php
 /**
- * Send SMS (Social Affairs Officer and Chairperson): one notice to all students, or to chosen
- * faculties and / or batches. Placeholders such as {first_name} are filled in per student.
+ * Send SMS (Social Affairs Officer and Chairperson): one notice to all students, to chosen
+ * faculties and / or batches, or to chosen candidates of the current election.
+ * Placeholders such as {first_name} are filled in per student ({position}: candidates only).
  * A broadcast stores its recipients with their final text and is sent in small chunks by the
  * page (action send_chunk), so a long list never hits a PHP timeout and can be resumed.
  */
@@ -11,7 +12,7 @@ requireStaff();
 
 const BC_MAX_CHARS = 459;   // 3 SMS parts
 const BC_CHUNK = 10;        // SMS per request
-const BC_PERSONAL = ['{student_name}', '{first_name}', '{student_id}'];
+const BC_PERSONAL = ['{student_name}', '{first_name}', '{student_id}', '{position}'];
 
 /** GSM-7 text: 160 chars in one SMS, 153 per part; anything else (Unicode): 70 / 67. */
 function smsParts(string $text): array
@@ -23,10 +24,25 @@ function smsParts(string $text): array
     return ['chars' => $len, 'parts' => $len <= $one ? 1 : (int) ceil($len / $multi), 'encoding' => $gsm ? 'GSM' : 'Unicode', 'per' => $one];
 }
 
-/** The chosen audience from the request: [where SQL, params, label] or an error string. */
+/** The chosen audience from the request: [where SQL, params, label, candidate ids] or an error string. */
 function bcAudience(PDO $pdo): array|string
 {
-    if (!empty($_POST['all'])) return ['', [], 'Dhammaan ardayda'];
+    if (isset($_POST['candidates']) || !empty($_POST['candidates_mode'])) {
+        $ids = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['candidates'] ?? [])))));
+        if (!$ids) return 'Dooro ugu yaraan hal musharax.';
+        $in = implode(',', array_fill(0, count($ids), '?'));
+        $q = $pdo->prepare("SELECT COUNT(*), COUNT(DISTINCT position) FROM candidates WHERE id IN ($in) AND status = 'Active'");
+        $q->execute($ids);
+        [$n, $nPos] = $q->fetch(PDO::FETCH_NUM);
+        if (!(int) $n) return 'Musharaxiinta aad dooratay lama helin.';
+        $label = 'Musharaxiinta (' . (int) $n . ')';
+        if ((int) $nPos === 1) {
+            $p = $pdo->prepare("SELECT position FROM candidates WHERE id IN ($in) LIMIT 1"); $p->execute($ids);
+            $label = 'Musharaxiinta ' . $p->fetchColumn() . ' (' . (int) $n . ')';
+        }
+        return [" AND s.id IN (SELECT student_id FROM candidates WHERE id IN ($in) AND status = 'Active')", $ids, mb_substr($label, 0, 255), $ids];
+    }
+    if (!empty($_POST['all'])) return ['', [], 'Dhammaan ardayda', []];
     $fac = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['faculties'] ?? [])))));
     $bat = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['batches'] ?? [])))));
     if (!$fac && !$bat) return 'Dooro cidda loo dirayo (dhammaan ardayda, kulliyad ama batch).';
@@ -44,19 +60,26 @@ function bcAudience(PDO $pdo): array|string
         $q->execute($bat);
         $labels = array_merge($labels, $q->fetchAll(PDO::FETCH_COLUMN));
     }
-    return [' AND (' . implode(' OR ', $or) . ')', $params, mb_substr(implode(', ', $labels), 0, 255)];
+    return [' AND (' . implode(' OR ', $or) . ')', $params, mb_substr(implode(', ', $labels), 0, 255), []];
 }
 
 /**
  * The messages to send: one per telephone number, or one per student when the text names
  * the student. Returns [rows[phone, names, text], students, noPhone].
  */
-function bcBuild(PDO $pdo, string $where, array $params, string $message): array
+function bcBuild(PDO $pdo, string $where, array $params, string $message, array $candidateIds = []): array
 {
-    $st = $pdo->prepare("SELECT s.student_id, s.student_name, c.code AS faculty, u.phone
+    // {position}: the chosen candidates' position (empty for an audience of students).
+    $pos = "''"; $posParams = [];
+    if ($candidateIds) {
+        $pos = "(SELECT GROUP_CONCAT(cd.position SEPARATOR ', ') FROM candidates cd WHERE cd.student_id = s.id AND cd.id IN ("
+             . implode(',', array_fill(0, count($candidateIds), '?')) . '))';
+        $posParams = $candidateIds;
+    }
+    $st = $pdo->prepare("SELECT s.student_id, s.student_name, c.code AS faculty, u.phone, $pos AS position
                          FROM students s JOIN users u ON u.id = s.user_id JOIN classes c ON c.id = s.class_id
                          WHERE s.status = 'Active' AND u.status = 'Active' $where ORDER BY c.code, s.student_name");
-    $st->execute($params);
+    $st->execute(array_merge($posParams, $params));
     $personal = false;
     foreach (BC_PERSONAL as $p) if (str_contains($message, $p)) $personal = true;
     $date = date('d/m/Y');
@@ -70,6 +93,7 @@ function bcBuild(PDO $pdo, string $where, array $params, string $message): array
             '{first_name}' => strtok($r['student_name'], ' '),
             '{student_id}' => $r['student_id'],
             '{faculty}' => $r['faculty'],
+            '{position}' => (string) $r['position'],
             '{date}' => $date,
         ]);
         $key = $personal ? $phone . '|' . $r['student_id'] : $phone;
@@ -129,8 +153,8 @@ if ($action === 'preview' || $action === 'create' || $action === 'test_send') {
     if (mb_strlen($message) > BC_MAX_CHARS) jsonResponse(['success' => false, 'message' => 'Fariintu waa inaanay ka badnaan ' . BC_MAX_CHARS . ' xaraf.'], 422);
     $a = bcAudience($pdo);
     if (is_string($a)) jsonResponse(['success' => false, 'message' => $a], 422);
-    [$rows, $students, $noPhone] = bcBuild($pdo, $a[0], $a[1], $message);
-    if (!$rows) jsonResponse(['success' => false, 'message' => 'Arday lambar telephone leh lagama helin cidda aad dooratay.'], 422);
+    [$rows, $students, $noPhone] = bcBuild($pdo, $a[0], $a[1], $message, $a[3]);
+    if (!$rows) jsonResponse(['success' => false, 'message' => $a[3] ? 'Musharax lambar telephone leh lagama helin kuwa aad dooratay.' : 'Arday lambar telephone leh lagama helin cidda aad dooratay.'], 422);
 
     // One test SMS to a number of the sender's own (the text as the first student gets it).
     if ($action === 'test_send') {

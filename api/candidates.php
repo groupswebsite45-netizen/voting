@@ -200,7 +200,28 @@ if ($action === 'create' || $action === 'update') {
 
             $pdo->commit();
             logActivity($pdo, currentUserId(), 'Candidate Created', "Candidate ID: {$candidateId}");
-            jsonResponse(['success' => true, 'message' => "Candidate added successfully. Candidate ID: {$candidateId}. The student votes and sees their own votes with their normal Student login."]);
+
+            // SMS notice to the new candidate (only when registered, never on Edit; the officer can untick it).
+            $sms = 'off'; $smsNote = '';
+            if (!empty($_POST['notify_sms'])) {
+                $ph = $pdo->prepare('SELECT phone FROM users WHERE id = ?');
+                $ph->execute([(int) $student['user_id']]);
+                $phone = normalizePhone((string) $ph->fetchColumn());
+                if (!$phone) {
+                    $sms = 'no_phone'; $smsNote = ' SMS lama dirin: ardaygan lambar telephone sax ah ma laha.';
+                } else {
+                    $text = smsWithName($candidateName, fn(string $n) => 'Guddiga Doorashada NAJUSGM: ' . ($n !== '' ? $n . ', w' : 'W')
+                        . "axaa laguu diiwaangeliyay musharax jagada {$positionName}. Candidate ID: {$candidateId}. Mahadsanid.");
+                    if (sendSms($pdo, $phone, $text)) {
+                        $sms = smsMode() === 'test' ? 'test' : 'sent';
+                        $smsNote = $sms === 'test' ? ' SMS (test mode) waa la kaydiyay.' : ' SMS ogeysiis ah ayaa loo diray ' . formatPhone($phone) . '.';
+                        logActivity($pdo, currentUserId(), 'Candidate SMS', "Candidate ID: {$candidateId} -> {$phone}");
+                    } else {
+                        $sms = 'failed'; $smsNote = ' SMS lama diri karin: ' . smsLastError();
+                    }
+                }
+            }
+            jsonResponse(['success' => true, 'sms' => $sms, 'message' => "Candidate added successfully. Candidate ID: {$candidateId}." . $smsNote]);
         }
     } catch (RuntimeException $e) {
         if ($pdo->inTransaction()) $pdo->rollBack();

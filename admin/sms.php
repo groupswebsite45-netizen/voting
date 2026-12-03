@@ -17,6 +17,23 @@ $allCount = (int) $pdo->query("SELECT COUNT(*) FROM students WHERE status = 'Act
 $batchesByFac = [];
 foreach ($batRows as $b) $batchesByFac[$b['class_id']][] = $b;
 
+// Active candidates of the current election (audience "Musharaxiinta").
+$curElection = getCurrentElection($pdo);
+$candList = [];
+if ($curElection) {
+    $cq = $pdo->prepare("SELECT cd.id, cd.candidate_name AS name, cd.position_id AS pid, cd.position, u.phone
+                         FROM candidates cd JOIN students s ON s.id = cd.student_id LEFT JOIN users u ON u.id = s.user_id
+                         LEFT JOIN positions p ON p.id = cd.position_id
+                         WHERE cd.election_id = ? AND cd.status = 'Active'
+                         ORDER BY p.priority, cd.position, cd.candidate_name");
+    $cq->execute([(int) $curElection['id']]);
+    foreach ($cq as $c) {
+        $ph = normalizePhone((string) $c['phone']);
+        $candList[] = ['id' => (int) $c['id'], 'name' => $c['name'], 'pid' => (int) $c['pid'], 'position' => $c['position'],
+                       'phone' => $ph ? formatPhone($ph) : ''];
+    }
+}
+
 $pageTitle = 'Send SMS';
 $activeMenu = 'sms';
 require_once __DIR__ . '/../includes/layout_start.php';
@@ -46,6 +63,13 @@ require_once __DIR__ . '/../includes/layout_start.php';
 .out-msg .who { font-size: .78rem; color: var(--sjs-text-muted); display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
 .out-msg .txt { white-space: pre-wrap; margin-top: .3rem; }
 .sending-card { border: 1px solid var(--sjs-green); border-radius: 16px; background: rgba(30,126,52,.05); }
+.cand-list { max-height: 320px; overflow-y: auto; border: 1px solid var(--sjs-border); border-radius: 12px; }
+.cand-list label { display: flex; align-items: center; gap: .6rem; padding: .55rem .9rem; margin: 0; cursor: pointer; border-bottom: 1px solid var(--sjs-border); }
+.cand-list label:last-child { border-bottom: 0; }
+.cand-list label:hover { background: rgba(30,126,52,.05); }
+.cand-list .nm { font-weight: 700; }
+.cand-list .ps { font-size: .78rem; color: var(--sjs-text-muted); }
+.cand-list .ph { margin-left: auto; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .78rem; white-space: nowrap; }
 .hist-msg { max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
 
@@ -67,7 +91,30 @@ require_once __DIR__ . '/../includes/layout_start.php';
         <!-- 1. Who gets it -->
         <div class="sms-step p-3 p-md-4 mb-3">
             <h6><i class="bi bi-people"></i> 1. Cidda loo dirayo</h6>
-            <div class="row g-3">
+            <div class="btn-group w-100 mb-3 aud-mode" role="group">
+                <input type="radio" class="btn-check" name="audMode" id="modeStudents" value="students" checked>
+                <label class="btn btn-outline-success" for="modeStudents"><i class="bi bi-mortarboard"></i> Ardayda</label>
+                <input type="radio" class="btn-check" name="audMode" id="modeCands" value="candidates">
+                <label class="btn btn-outline-success" for="modeCands"><i class="bi bi-person-badge"></i> Musharaxiinta <span class="badge text-bg-light border ms-1"><?= count($candList) ?></span></label>
+            </div>
+            <div id="audCands" class="d-none">
+                <?php if (!$candList): ?>
+                    <div class="alert alert-warning py-2 mb-0"><i class="bi bi-info-circle"></i> Doorashada hadda<?= $curElection ? ' (' . e($curElection['election_name']) . ')' : '' ?> musharax firfircoon kuma jiro.</div>
+                <?php else: ?>
+                    <div class="row g-3 align-items-end">
+                        <div class="col-12 col-md-6">
+                            <label class="form-label fw-semibold small text-uppercase text-muted mb-1" for="audPos">Jagada</label>
+                            <select class="form-select" id="audPos"><option value="all">Dhammaan jagooyinka</option></select>
+                        </div>
+                        <div class="col-12 col-md-6 d-flex gap-2 justify-content-md-end small">
+                            <button type="button" class="btn btn-link btn-sm text-decoration-none" id="candAll"><i class="bi bi-check2-square"></i> Dooro dhammaan</button>
+                            <button type="button" class="btn btn-link btn-sm text-decoration-none" id="candNone"><i class="bi bi-square"></i> Ka saar dhammaan</button>
+                        </div>
+                    </div>
+                    <div class="cand-list mt-2" id="candList"></div>
+                <?php endif; ?>
+            </div>
+            <div class="row g-3" id="audStudents">
                 <div class="col-12 col-md-6">
                     <label class="form-label fw-semibold small text-uppercase text-muted mb-1" for="audFac">Kulliyadda</label>
                     <select class="form-select" id="audFac">
@@ -97,6 +144,11 @@ require_once __DIR__ . '/../includes/layout_start.php';
                     <option value="Guddiga Doorashada NAJUSGM: {first_name}, fadlan hawlgeli account-kaaga: bogga Sign Up geli Student ID-gaaga ({student_id}), code ayaa SMS laguugu soo diri doonaa.">Hawlgeli account-ka</option>
                     <option value="Guddiga Doorashada NAJUSGM: Natiijada doorashada waa la shaaciyay. Hambalyo guulaystayaasha! Mahadsanidin dhammaan ardaydii codeysay.">Natiijada doorashada</option>
                     <option value="Guddiga Doorashada NAJUSGM: Kulan muhiim ah ayaa la qabanayaa [taariikh] saacadda [10:00] goobta [meesha]. Fadlan ka soo qayb gal.">Kulan</option>
+                    <optgroup label="Musharaxiinta">
+                        <option value="Guddiga Doorashada NAJUSGM: {first_name}, kulanka musharaxiinta wuxuu dhacayaa [taariikh] saacadda [10:00] goobta [meesha]. Fadlan ka soo qayb gal.">Kulanka musharaxiinta</option>
+                        <option value="Guddiga Doorashada NAJUSGM: {first_name}, ololaha doorashada wuxuu xirmayaa [taariikh] saacadda [18:00]. Fadlan ilaali xeerarka doorashada.">Xiritaanka ololaha</option>
+                        <option value="Guddiga Doorashada NAJUSGM: {first_name}, musharaxnimadaada jagada {position} waa la ansixiyay. Guul ayaan kuu rajaynaynaa.">Ansixinta musharaxnimada</option>
+                    </optgroup>
                 </select>
             </h6>
             <textarea class="form-control" id="msg" rows="4" maxlength="459" placeholder="Tusaale: Guddiga Doorashada NAJUSGM: Doorashadu waxay dhacaysaa berri 08:00 subaxnimo."></textarea>
@@ -105,6 +157,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
                 <?php foreach (['{student_name}' => 'magaca ardayga oo dhan', '{first_name}' => 'magaca hore', '{student_id}' => 'Student ID', '{faculty}' => 'kulliyadda', '{date}' => 'taariikhda maanta'] as $ph => $t): ?>
                     <button type="button" class="ph-chip" data-ph="<?= $ph ?>" title="<?= e($t) ?>"><?= $ph ?></button>
                 <?php endforeach; ?>
+                <button type="button" class="ph-chip cand-only d-none" data-ph="{position}" title="jagada musharaxa">{position}</button>
             </div>
             <div class="form-text">Fariin magaca ardayga ku jiro waxaa loo diraa arday kasta gooni, sidaas darteed arday lambar wadaaga mid walba fariintiisa ayuu helaa (SMS kasta waa la xisaabiyaa). Fariin aan magac lahayn hal mar ayaa loo diraa lambar kasta.</div>
             <div id="prevAlert" class="mt-3"></div>
@@ -169,7 +222,8 @@ require_once __DIR__ . '/../includes/layout_start.php';
 </div>
 
 <?php
-$extraScripts = '<script>const SMS_BATCHES = ' . json_encode($batchesByFac) . '; const SMS_ALL = ' . $allCount . ';</script>' . <<<'JS'
+$extraScripts = '<script>const SMS_BATCHES = ' . json_encode($batchesByFac) . '; const SMS_ALL = ' . $allCount
+    . '; const SMS_CANDS = ' . json_encode($candList, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';</script>' . <<<'JS'
 <script>
 (() => {
 const API = SJS.baseUrl + "/api/sms_broadcast.php";
@@ -187,13 +241,53 @@ function fillBatches() {
         + list.map(b => `<option value="${b.id}" ${+b.n ? "" : "disabled"}>${esc(b.name)} (${b.n})</option>`).join("");
     bat.disabled = fac.value === "all";
 }
+// ---------- 1b. audience: candidates of the current election ----------
+const mode = () => document.querySelector('input[name="audMode"]:checked').value;
+const posSel = $("audPos"), candBox = $("candList");
+if (posSel) {
+    const seen = new Map();
+    SMS_CANDS.forEach(c => { if (!seen.has(c.pid)) seen.set(c.pid, { name: c.position, n: 0 }); seen.get(c.pid).n++; });
+    posSel.innerHTML = `<option value="all">Dhammaan jagooyinka — ${SMS_CANDS.length} musharax</option>`
+        + [...seen].map(([id, p]) => `<option value="${id}">${esc(p.name)} (${p.n})</option>`).join("");
+}
+function fillCands() {
+    if (!candBox) return;
+    const list = SMS_CANDS.filter(c => posSel.value === "all" || String(c.pid) === posSel.value);
+    candBox.innerHTML = list.map(c => `<label><input type="checkbox" class="form-check-input mt-0 cand-chk" value="${c.id}" ${c.phone ? "checked" : "disabled"}>
+        <span><span class="nm">${esc(c.name)}</span><br><span class="ps">${esc(c.position)}</span></span>
+        <span class="ph ${c.phone ? "" : "text-warning"}">${c.phone ? esc(c.phone) : "telephone ma leh"}</span></label>`).join("");
+}
+const chosenCands = () => candBox ? [...candBox.querySelectorAll(".cand-chk:checked")].map(x => x.value) : [];
+function setMode() {
+    const c = mode() === "candidates";
+    $("audStudents").classList.toggle("d-none", c);
+    $("audCands").classList.toggle("d-none", !c);
+    document.querySelectorAll(".cand-only").forEach(x => x.classList.toggle("d-none", !c));
+    summary(); invalidate();
+}
+document.querySelectorAll('input[name="audMode"]').forEach(r => r.addEventListener("change", setMode));
+if (posSel) {
+    posSel.addEventListener("change", () => { fillCands(); summary(); invalidate(); });
+    candBox.addEventListener("change", () => { summary(); invalidate(); });
+    $("candAll").addEventListener("click", () => { candBox.querySelectorAll(".cand-chk:not(:disabled)").forEach(x => x.checked = true); summary(); invalidate(); });
+    $("candNone").addEventListener("click", () => { candBox.querySelectorAll(".cand-chk").forEach(x => x.checked = false); summary(); invalidate(); });
+    fillCands();
+}
+
 function selection() {
+    if (mode() === "candidates") return { cands: chosenCands(), all: false, fac: [], bat: [] };
     if (fac.value === "all") return { all: true, fac: [], bat: [] };
     if (bat.value === "all") return { all: false, fac: [fac.value], bat: [] };
     return { all: false, fac: [], bat: [bat.value] };
 }
 function summary() {
     let label, n;
+    if (mode() === "candidates") {
+        const k = chosenCands().length;
+        const pos = posSel && posSel.value !== "all" ? posSel.selectedOptions[0].textContent.replace(/ \(\d+\)$/, "") : "Dhammaan jagooyinka";
+        $("audSummary").innerHTML = `<div class="ic"><i class="bi bi-person-badge-fill"></i></div><div><div class="t">Fariintu waxay gaaraysaa</div><div class="v">Musharaxiinta · ${esc(pos)} · ${k} musharax</div></div>`;
+        return;
+    }
     if (fac.value === "all") { label = "Dhammaan ardayda (kulliyad iyo batch walba)"; n = SMS_ALL; }
     else {
         const o = fac.selectedOptions[0];
@@ -231,6 +325,7 @@ $("tpl").addEventListener("change", function () { if (this.value) { msg.value = 
 function formData(action) {
     const s = selection(), fd = new FormData();
     fd.append("action", action); fd.append("message", msg.value);
+    if (s.cands) { fd.append("candidates_mode", "1"); s.cands.forEach(id => fd.append("candidates[]", id)); }
     if (s.all) fd.append("all", "1");
     s.fac.forEach(id => fd.append("faculties[]", id)); s.bat.forEach(id => fd.append("batches[]", id));
     return fd;
@@ -271,7 +366,7 @@ $("btnSend").addEventListener("click", () => {
         const res = await SJS.api(API, { method: "POST", body: formData("create") });
         $("btnSend").disabled = false;
         if (!res.success) { SJS.toast(res.message, "danger"); return; }
-        msg.value = ""; counter(); fac.value = "all"; fillBatches(); summary(); invalidate();
+        msg.value = ""; counter(); fac.value = "all"; fillBatches(); fillCands(); summary(); invalidate();
         run(res.progress);
     });
 });

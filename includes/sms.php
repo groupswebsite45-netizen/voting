@@ -183,9 +183,36 @@ function smsSendGateway(string $intlPhone, string $text): bool
     return true;
 }
 
-/** The Somali SMS text around a 6-digit code (kept short: one SMS part). */
-function otpSmsText(string $purpose, string $otp): string
+/** The name of a login account for an SMS greeting: the student's name, else the account's full name. */
+function smsAccountName(PDO $pdo, int $userId): string
+{
+    $q = $pdo->prepare("SELECT COALESCE(NULLIF(s.student_name, ''), NULLIF(u.full_name, ''), '')
+                        FROM users u LEFT JOIN students s ON s.user_id = u.id WHERE u.id = ? LIMIT 1");
+    $q->execute([$userId]);
+    return trim((string) $q->fetchColumn());
+}
+
+/**
+ * Fits a person's name into a text that must stay one SMS (160 characters): the first two
+ * names, else the first name, else none. $build gets the name ('' = none) and returns the text.
+ */
+function smsWithName(string $fullName, callable $build, int $max = 160): string
+{
+    $words = preg_split('/\s+/', trim($fullName), -1, PREG_SPLIT_NO_EMPTY);
+    foreach ([2, 1] as $n) {
+        if (!$words) break;
+        $text = $build(implode(' ', array_slice($words, 0, $n)));
+        if (mb_strlen($text) <= $max) return $text;
+    }
+    return $build('');
+}
+
+/** The Somali SMS text around a 6-digit code, with the person's name when it fits (one SMS part). */
+function otpSmsText(string $purpose, string $otp, string $name = ''): string
 {
     $what = $purpose === 'signup' ? 'xaqiijinta account-kaaga' : 'beddelka password-kaaga';
-    return "Guddiga Doorashada NAJUSGM: Code-ka {$what} waa {$otp}. Wuxuu dhacayaa " . OTP_MINUTES . " daqiiqo kadib. Ha la wadaagin qofna.";
+    $tail = " waa {$otp}. Wuxuu dhacayaa " . OTP_MINUTES . " daqiiqo kadib. Ha la wadaagin qofna.";
+    return smsWithName($name, fn(string $n) => $n === ''
+        ? "Guddiga Doorashada NAJUSGM: Code-ka {$what}{$tail}"
+        : "Guddiga Doorashada NAJUSGM: {$n}, code-ka {$what}{$tail}");
 }

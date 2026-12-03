@@ -41,7 +41,7 @@ function findSignupStudent(PDO $pdo, string $studentId): ?array
 function sendSignupCode(PDO $pdo, int $userId, string $phone): bool
 {
     $otp = otpCreate($pdo, $userId, SIGNUP);
-    return sendSms($pdo, $phone, otpSmsText(SIGNUP, $otp));
+    return sendSms($pdo, $phone, otpSmsText(SIGNUP, $otp, smsAccountName($pdo, $userId)));
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

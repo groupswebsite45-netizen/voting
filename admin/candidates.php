@@ -154,6 +154,10 @@ require_once __DIR__ . '/../includes/layout_start.php';
                             <option value="Inactive">Inactive</option>
                         </select>
                     </div>
+                    <div class="form-check mb-2" id="notifySmsWrap">
+                        <input class="form-check-input" type="checkbox" name="notify_sms" value="1" id="c_notify_sms" checked>
+                        <label class="form-check-label" for="c_notify_sms"><i class="bi bi-chat-dots"></i> U dir SMS ogeysiis ah in la diiwaangeliyay (1 SMS)</label>
+                    </div>
                     <p class="text-muted small mb-0">Candidate ID is generated automatically.</p>
                 </div>
                 <div class="modal-footer">
@@ -275,6 +279,8 @@ async function openCandidateModal() {
     document.getElementById("candidateForm").reset();
     document.getElementById("c_id").value = "";
     document.getElementById("candidateModalTitle").textContent = "Add Candidate";
+    document.getElementById("notifySmsWrap").classList.remove("d-none");
+    document.getElementById("c_notify_sms").checked = true;
     document.getElementById("candidateFormAlert").innerHTML = "";
     document.getElementById("studentPreview").classList.add("d-none");
     document.getElementById("c_candidate_id_display").value = "";
@@ -293,6 +299,8 @@ function editCandidateById(id) {
 async function editCandidate(row) {
     if (!dropdownsLoaded) await loadCandidateDropdowns();
     document.getElementById("candidateModalTitle").textContent = "Edit Candidate";
+    document.getElementById("notifySmsWrap").classList.add("d-none");
+    document.getElementById("c_notify_sms").checked = false;
     document.getElementById("candidateFormAlert").innerHTML = "";
     document.getElementById("c_id").value = row.id;
     document.getElementById("c_election_id").value = row.election_id;
@@ -521,7 +529,7 @@ $(function () {
         btn.disabled = false;
         if (res.success) {
             bootstrap.Modal.getInstance(document.getElementById("candidateModal")).hide();
-            SJS.toast(res.message, "success");
+            SJS.toast(res.message, res.sms === "failed" || res.sms === "no_phone" ? "warning" : "success");
             candidatesTable.ajax.reload(null, false);
         } else {
             document.getElementById("candidateFormAlert").innerHTML = `<div class="alert alert-danger py-2">${res.message}</div>`;

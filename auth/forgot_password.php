@@ -27,7 +27,7 @@ function clearResetSession(): void
 function sendResetCode(PDO $pdo, int $userId, string $phone): bool
 {
     $otp = otpCreate($pdo, $userId, RESET);
-    return sendSms($pdo, $phone, otpSmsText(RESET, $otp));
+    return sendSms($pdo, $phone, otpSmsText(RESET, $otp, smsAccountName($pdo, $userId)));
 }
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {

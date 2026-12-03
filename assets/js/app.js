@@ -121,6 +121,7 @@ const SJS = (() => {
         return Object.assign({
             drawCallback: renumber,
             responsive: true,
+            deferRender: true,   // build row HTML only for the rows on screen (fast with hundreds of rows)
             pageLength: 10,
             lengthMenu: [10, 25, 50, 100],
             language: {

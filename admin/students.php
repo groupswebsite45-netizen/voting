@@ -6,7 +6,6 @@ requireStaff();
 // The Voter ID is sequential (VSNUGM260001 ...). The picture is always the default male / female image.
 $classes = $pdo->query("SELECT id, name FROM classes WHERE status='Active' ORDER BY name")->fetchAll();
 $batches = $pdo->query("SELECT id, class_id, code, name, status FROM batches ORDER BY batch_number")->fetchAll();
-$hasVotes = (int) $pdo->query('SELECT COUNT(*) FROM votes')->fetchColumn() > 0;
 
 $pageTitle = 'Students';
 $activeMenu = 'students';
@@ -49,7 +48,6 @@ require_once __DIR__ . '/../includes/layout_start.php';
             <button class="btn btn-outline-danger btn-sm" id="btnPdf" onclick="downloadPdf()"><i class="bi bi-file-earmark-pdf"></i> Download PDF</button>
             <button class="btn btn-outline-success btn-sm" id="btnExcel" onclick="exportExcel()"><i class="bi bi-file-earmark-excel"></i> Export Excel</button>
             <?php if (canManage()): ?>
-                <?php if (!$hasVotes): ?><button class="btn btn-outline-primary btn-sm" onclick="renumberVoterIds()" title="Give each batch one block of consecutive Voter IDs"><i class="bi bi-sort-numeric-down"></i> Renumber Voter IDs</button><?php endif; ?>
                 <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#studentModal" onclick="resetStudentForm()"><i class="bi bi-plus-lg"></i> Register Student</button>
             <?php endif; ?>
         </div>
@@ -384,15 +382,6 @@ document.addEventListener("DOMContentLoaded", () => {
         studentsTable.ajax.reload(null, false);
     });
 });
-
-function renumberVoterIds() {
-    SJS.confirmAction("Give every student a new Voter ID, batch by batch (VSNUGM260001, VSNUGM260002, ...)? Each batch gets consecutive numbers. This is only possible before voting starts.", async () => {
-        const fd = new FormData(); fd.append("action", "renumber");
-        const res = await SJS.api(SJS.baseUrl + "/api/students.php", { method: "POST", body: fd });
-        SJS.toast(res.message, res.success ? "success" : "error");
-        if (res.success) studentsTable.ajax.reload(null, false);
-    });
-}
 
 // Export / print: Student ID, Voter ID, Student Name, Faculty, Telephone, Batch.
 // Downloads and print carry the student details only (no "to check" notes).

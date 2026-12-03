@@ -2,7 +2,7 @@
 /**
  * Students CRUD API.
  * GET  ?action=list                -> {data:[...]} for DataTables
- * POST action=create|update|toggle|delete|renumber|mark_checked|set_password -> JSON {success,message}
+ * POST action=create|update|toggle|delete|mark_checked|set_password -> JSON {success,message}
  * Each listed student carries "issues": data the office still has to check/fix (Data Check filter):
  *   gender   - gender guessed at import, not confirmed yet
  *   phone_missing / phone_length / phone_not_hormuud - no valid 61/77 number (Sign Up cannot send the SMS)
@@ -124,7 +124,7 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 requireCsrf();
 
 // The Chairperson may only correct a student's phone number and gender ("update" + "Gender OK");
-// everything else (register, delete, activate, renumber, other fields) is for the Social Affairs Officer.
+// everything else (register, delete, activate, other fields) is for the Social Affairs Officer.
 $isChairEdit = currentRole() !== 'admin';
 if ($isChairEdit && !in_array($action, ['update', 'mark_checked'], true)) requireOfficerAction();
 
@@ -277,33 +277,6 @@ if ($action === 'mark_checked') {
     $pdo->prepare('UPDATE students SET gender_checked = 1 WHERE id = ?')->execute([$id]);
     logActivity($pdo, currentUserId(), 'Student Gender Checked', "Student ID: {$sid}");
     jsonResponse(['success' => true, 'message' => 'Gender confirmed.']);
-}
-
-// Give every student a new Voter ID so each batch gets one block of consecutive numbers
-// (ordered by faculty, batch, then Student ID). Not allowed once any vote exists (votes keep the Voter ID).
-if ($action === 'renumber') {
-    if ((int) $pdo->query('SELECT COUNT(*) FROM votes')->fetchColumn() > 0) {
-        jsonResponse(['success' => false, 'message' => 'Voter IDs cannot be renumbered after voting has started.'], 422);
-    }
-    $rows = $pdo->query(
-        "SELECT s.id FROM students s LEFT JOIN batches b ON b.id = s.batch_id
-         LEFT JOIN classes c ON c.id = s.class_id
-         ORDER BY c.code, b.batch_number IS NULL, b.batch_number, s.student_name, s.student_id"
-    )->fetchAll(PDO::FETCH_COLUMN);
-    $prefix = voterIdPrefix($pdo);
-    $pdo->beginTransaction();
-    try {
-        $tmp = $pdo->prepare('UPDATE students SET voter_id = ? WHERE id = ?');
-        foreach ($rows as $sid) $tmp->execute(['TMP' . $sid, $sid]);          // free the numbers first (unique key)
-        foreach ($rows as $i => $sid) $tmp->execute([$prefix . str_pad((string) ($i + 1), 4, '0', STR_PAD_LEFT), $sid]);
-        $pdo->commit();
-    } catch (Throwable $e) {
-        $pdo->rollBack();
-        error_log('Voter ID renumber failed: ' . $e->getMessage());
-        jsonResponse(['success' => false, 'message' => 'Could not renumber the Voter IDs.'], 500);
-    }
-    logActivity($pdo, currentUserId(), 'Voter IDs Renumbered', count($rows) . ' students');
-    jsonResponse(['success' => true, 'message' => count($rows) . ' students renumbered: ' . $prefix . '0001 to ' . $prefix . str_pad((string) count($rows), 4, '0', STR_PAD_LEFT) . ', batch by batch.']);
 }
 
 // Social Affairs Officer sets (or resets) a student's password: 5 digits, the account is ready to log in at once.

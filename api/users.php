@@ -7,7 +7,7 @@ requireRole('admin');
 $action = $_GET['action'] ?? $_POST['action'] ?? 'list';
 
 if ($action === 'list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
-    $rows = $pdo->query("SELECT id, admin_id, username, full_name, position_title, email, phone, photo, role, status, created_at FROM users WHERE role = 'admin' ORDER BY created_at DESC, id DESC")->fetchAll();
+    $rows = $pdo->query("SELECT id, admin_id, username, full_name, position_title, phone, photo, role, status, created_at FROM users WHERE role = 'admin' ORDER BY created_at DESC, id DESC")->fetchAll();
     jsonResponse(['data' => $rows]);
 }
 
@@ -20,7 +20,6 @@ if ($action === 'create' || $action === 'update') {
     $id = (int) ($_POST['id'] ?? 0);
     $username = trim($_POST['username'] ?? '');
     $fullName = trim($_POST['full_name'] ?? '');
-    $email = strtolower(trim($_POST['email'] ?? ''));
     $phone = normalizePhone($_POST['phone'] ?? '');
     $position = trim($_POST['position_title'] ?? '');
     $status = ($_POST['status'] ?? 'Active') === 'Inactive' ? 'Inactive' : 'Active';
@@ -37,9 +36,6 @@ if ($action === 'create' || $action === 'update') {
     if (!$phone) {
         fieldErrors(['phone' => PHONE_RULE]);
     }
-    if ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100)) {
-        fieldErrors(['email' => 'Please enter a valid email address, or leave it empty.']);
-    }
     if ($id > 0 && $id === currentUserId() && $status === 'Inactive') {
         jsonResponse(['success' => false, 'message' => 'You cannot deactivate your own account.'], 422);
     }
@@ -51,8 +47,6 @@ if ($action === 'create' || $action === 'update') {
         if ((int) $uq->fetchColumn() > 0) $errs['username'] = 'This username is already in use.';
     }
     if ($by = phoneUsedBy($pdo, $phone, $id)) $errs['phone'] = "Phone number is already in use by {$by}.";
-    if ($email !== '' && ($by = emailUsedBy($pdo, $email, $id))) $errs['email'] = "Email address is already in use by {$by}.";
-    $email = $email !== '' ? $email : null;
     fieldErrors($errs);
 
     try {
@@ -69,8 +63,8 @@ if ($action === 'create' || $action === 'update') {
         $photo = handlePhotoUpload($_FILES['photo'] ?? [], UPLOAD_PATH_ADMINS, $oldPhoto ?: null);
 
         if ($id > 0) {
-            $sql = 'UPDATE users SET full_name=?, position_title=?, email=?, phone=?, status=?';
-            $params = [$fullName, $position ?: null, $email, $phone, $status];
+            $sql = 'UPDATE users SET full_name=?, position_title=?, phone=?, status=?';
+            $params = [$fullName, $position ?: null, $phone, $status];
             if ($photo) { $sql .= ', photo=?'; $params[] = $photo; }
             $pdo->prepare($sql . ' WHERE id=?')->execute(array_merge($params, [$id]));
             logActivity($pdo, currentUserId(), 'Admin Updated', "Admin #{$id}");
@@ -82,13 +76,13 @@ if ($action === 'create' || $action === 'update') {
         $pdo->prepare(
             'INSERT INTO users (admin_id, username, full_name, position_title, email, phone, photo, password, role, status, must_change_password)
              VALUES (?,?,?,?,?,?,?,?,"admin",?,1)'
-        )->execute([$adminId, $username, $fullName, $position ?: null, $email, $phone, $photo, password_hash(adminDefaultPassword($username, $adminId), PASSWORD_DEFAULT), $status]);
+        )->execute([$adminId, $username, $fullName, $position ?: null, null, $phone, $photo, password_hash(adminDefaultPassword($username, $adminId), PASSWORD_DEFAULT), $status]);
         logActivity($pdo, currentUserId(), 'Admin Created', "Username: {$username}, Admin ID: {$adminId}");
         jsonResponse(['success' => true, 'message' => "Social Affairs Officer created. Officer ID: {$adminId}. Password: username + last 4 digits of the Officer ID ({$username}" . substr($adminId, -4) . ")."]);
     } catch (RuntimeException $e) {
         jsonResponse(['success' => false, 'message' => $e->getMessage()], 422);
     } catch (PDOException $e) {
-        $msg = (int) $e->getCode() === 23000 ? 'This username or email is already in use.' : 'Could not save admin.';
+        $msg = (int) $e->getCode() === 23000 ? 'This username is already in use.' : 'Could not save admin.';
         jsonResponse(['success' => false, 'message' => $msg], 422);
     }
 }

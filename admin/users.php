@@ -18,7 +18,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
     <div class="card-body">
         <div class="table-responsive">
             <table class="table table-bordered table-striped align-middle w-100 users-table" id="usersTable">
-                <thead><tr><th>No</th><th>Photo</th><th>ID</th><th>Username</th><th>Full Name</th><th>Position</th><th>Email</th><th>Phone</th><th>Status</th><th class="no-print">Actions</th></tr></thead>
+                <thead><tr><th>No</th><th>Photo</th><th>ID</th><th>Username</th><th>Full Name</th><th>Position</th><th>Phone</th><th>Status</th><th class="no-print">Actions</th></tr></thead>
                 <tbody></tbody>
             </table>
         </div>
@@ -70,10 +70,6 @@ require_once __DIR__ . '/../includes/layout_start.php';
                         <label class="form-label">Telephone Number</label>
                         <input type="tel" name="phone" id="u_phone" class="form-control" required inputmode="tel" maxlength="16" placeholder="Telephone number">
                         <div class="form-text">Forgot Password codes are sent to it by SMS.</div>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">Email <span class="text-muted small">(optional)</span></label>
-                        <input type="email" name="email" id="u_email" class="form-control" maxlength="100" placeholder="admin@gmail.com">
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Status</label>
@@ -128,7 +124,6 @@ function editAdmin(id) {
     document.getElementById("u_username").readOnly = true;
     document.getElementById("u_full_name").value = r.full_name || "";
     document.getElementById("u_position").value = r.position_title || "";
-    document.getElementById("u_email").value = r.email || "";
     document.getElementById("u_phone").value = r.phone ? "0" + r.phone : "";
     document.getElementById("u_status").value = r.status;
     document.getElementById("u_pwNote").classList.add("d-none");
@@ -164,7 +159,6 @@ $(function () {
             { data: "username" },
             { data: "full_name", render: d => d ? esc(d) : "-" },
             { data: "position_title", render: d => d ? `<span class="badge text-bg-light border">${esc(d)}</span>` : "-" },
-            { data: "email", render: d => d ? esc(d) : "-" },
             { data: "phone", render: d => d ? SJS.fmtPhone(d) : "-" },
             { data: "status", render: s => `<span class="badge bg-${s === "Active" ? "success" : "secondary"}">${s}</span>` },
             { data: null, orderable: false, className: "no-print text-nowrap", render: (d, t, row) =>

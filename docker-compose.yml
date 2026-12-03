@@ -1,6 +1,6 @@
 # SNU-GM Student Voting Management System — Coolify v4 (Docker Compose build pack).
 # Secrets are never in this file: the DB passwords are Coolify magic variables (SERVICE_PASSWORD_*, generated
-# by Coolify), HORMUUD_* and MAIL_* are set as environment variables in Coolify. Only "web" joins the external "coolify" network (Traefik); the database is internal.
+# by Coolify), HORMUUD_* are set as environment variables in Coolify. Only "web" joins the external "coolify" network (Traefik); the database is internal.
 services:
   web:
     build:
@@ -19,8 +19,6 @@ services:
       HORMUUD_API_USERNAME: ${HORMUUD_API_USERNAME:-}
       HORMUUD_API_PASSWORD: ${HORMUUD_API_PASSWORD:-}
       HORMUUD_API_URL: ${HORMUUD_API_URL:-https://smsapi.hormuud.com}
-      MAIL_USERNAME: ${MAIL_USERNAME:-}
-      MAIL_PASSWORD: ${MAIL_PASSWORD:-}
     volumes:
       - snugm_uploads:/var/www/html/uploads
     depends_on:

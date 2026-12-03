@@ -6,7 +6,7 @@ $stmt = $pdo->prepare('SELECT * FROM users WHERE id = ?');
 $stmt->execute([currentUserId()]);
 $user = $stmt->fetch();
 
-// The officer edits their own email and phone here (the email is used for "Forgot Password").
+// The officer edits their own phone number here ("Forgot Password" sends the code by SMS to it).
 $formError = null;
 $loginError = null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'login') {
@@ -35,17 +35,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'login')
 } elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
     requireCsrf();
     $phone = normalizePhone($_POST['phone'] ?? '');
-    $email = strtolower(trim((string) ($_POST['email'] ?? '')));
     if (!$phone) {
         $formError = PHONE_RULE;
     } elseif ($by = phoneUsedBy($pdo, $phone, (int) $user['id'])) {
         $formError = "This phone number is already used by {$by}.";
-    } elseif ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 100)) {
-        $formError = 'Please enter a valid email address, or leave it empty.';
-    } elseif ($email !== '' && ($by = emailUsedBy($pdo, $email, (int) $user['id']))) {
-        $formError = "This email is already used by {$by}.";
     } else {
-        $pdo->prepare('UPDATE users SET phone = ?, email = ? WHERE id = ?')->execute([$phone, $email !== '' ? $email : null, $user['id']]);
+        $pdo->prepare('UPDATE users SET phone = ? WHERE id = ?')->execute([$phone, $user['id']]);
         flash('success', 'Your contact details were saved. "Forgot Password?" now sends the code by SMS to ' . formatPhone($phone) . '.');
         redirect(BASE_URL . '/admin/profile.php');
     }
@@ -104,7 +99,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
         </div>
         <div class="card rounded-4 flex-grow-1">
             <div class="card-body">
-                <h6 class="fw-bold mb-1"><i class="bi bi-envelope-at"></i> Contact details</h6>
+                <h6 class="fw-bold mb-1"><i class="bi bi-telephone"></i> Telephone number</h6>
                 <p class="text-muted small">Your telephone number receives the SMS code when you use "Forgot Password?".</p>
                 <?php if (empty($user['phone'])): ?>
                     <div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle"></i> No phone number yet — add your telephone number so you can recover your account.</div>
@@ -115,10 +110,6 @@ require_once __DIR__ . '/../includes/layout_start.php';
                     <div class="mb-3">
                         <label class="form-label" for="pf_phone">Telephone Number</label>
                         <input type="tel" name="phone" id="pf_phone" class="form-control" inputmode="tel" maxlength="16" required placeholder="Telephone number" value="<?= e($_POST['phone'] ?? ($user['phone'] ? '0' . $user['phone'] : '')) ?>">
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label" for="pf_email">Email <span class="text-muted small">(optional)</span></label>
-                        <input type="email" name="email" id="pf_email" class="form-control" maxlength="100" placeholder="you@gmail.com" value="<?= e($_POST['email'] ?? $user['email'] ?? '') ?>">
                     </div>
                     <button class="btn btn-primary"><i class="bi bi-save"></i> Save</button>
                 </form>

@@ -56,7 +56,6 @@ require_once __DIR__ . '/../includes/layout_start.php';
     </div>
 </div>
 
-<div id="checkBanner" class="alert alert-warning d-none no-print d-flex flex-wrap align-items-center gap-2 py-2"></div>
 
 <div class="card rounded-4">
     <div class="card-body">
@@ -224,7 +223,6 @@ const ISSUE_LABEL = { gender: "Check gender", phone_missing: "No phone", phone_l
 const issueBadges = r => (r.issues || []).map(i => `<span class="badge chk-badge text-bg-warning me-1 mb-1" title="${esc(r.issue_text)}">${ISSUE_LABEL[i] || i}</span>`).join("");
 function updateCheckBanner() {
     const rows = studentsTable.rows().data().toArray(), bad = rows.filter(r => (r.issues || []).length);
-    const el = document.getElementById("checkBanner");
     // Data Check filter: show the count of every problem and hide the problems nobody has any more.
     const sel = document.getElementById("filterCheck");
     [...sel.options].forEach(o => {
@@ -234,13 +232,6 @@ function updateCheckBanner() {
         o.textContent = o.dataset.label + " (" + n + ")";
         o.hidden = n === 0 && sel.value !== o.value;
     });
-    if (!bad.length) { el.classList.add("d-none"); return; }
-    const c = k => rows.filter(r => (r.issues || []).includes(k)).length;
-    const parts = [["gender", "gender to check"], ["phone_not_hormuud", "not Hormuud"], ["phone_length", "wrong length"], ["phone_missing", "no phone"], ["phone_shared", "phone shared"]]
-        .filter(([k]) => c(k)).map(([k, l]) => `<a href="#" class="badge text-bg-light border text-decoration-none" onclick="setCheck(&quot;${k}&quot;);return false;">${c(k)} ${l}</a>`).join(" ");
-    el.innerHTML = `<i class="bi bi-exclamation-triangle-fill"></i> <strong>${bad.length} students need checking</strong> ${parts}
-        <button class="btn btn-sm btn-warning ms-auto" onclick="setCheck(&quot;any&quot;)"><i class="bi bi-funnel"></i> Show them</button>`;
-    el.classList.remove("d-none");
 }
 function setCheck(v) { const s = document.getElementById("filterCheck"); s.value = v; s.dispatchEvent(new Event("change")); }
 function markChecked(id, name) {

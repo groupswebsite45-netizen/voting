@@ -34,6 +34,7 @@ RUN cp "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini" \
       echo 'date.timezone = Africa/Mogadishu'; \
       echo 'session.cookie_httponly = 1'; \
       echo 'session.use_strict_mode = 1'; \
+      echo 'session.gc_maxlifetime = 28800'; \
     } > "$PHP_INI_DIR/conf.d/zz-snugm.ini"
 
 WORKDIR /var/www/html

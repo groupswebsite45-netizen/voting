@@ -49,19 +49,20 @@ function checkBaseEligibility(PDO $pdo, int $studentId): array
         return ['eligible' => false, 'reason' => 'No active election is currently available.', 'election' => null, 'student' => $student, 'window' => 'none'];
     }
 
-    // Election window: the server date decides, never the browser.
-    $today = date('Y-m-d');
+    // Election window: the server date AND time decide (Africa/Mogadishu), never the browser.
+    $now = date('Y-m-d H:i:s');
     if ($election['status'] === 'Closed') {
         return ['eligible' => false, 'reason' => 'This election is closed. Voting is not available.', 'election' => $election, 'student' => $student, 'window' => 'closed'];
     }
     if ($election['status'] === 'Cancelled') {
         return ['eligible' => false, 'reason' => 'This election has been cancelled.', 'election' => $election, 'student' => $student, 'window' => 'closed'];
     }
-    if ($election['status'] === 'Draft' || $today < $election['start_date']) {
-        return ['eligible' => false, 'reason' => 'Voting has not started yet. Please wait until the election start date.', 'election' => $election, 'student' => $student, 'window' => 'before'];
+    if ($election['status'] === 'Draft' || $now < electionStartAt($election)) {
+        $opens = date('d M Y', strtotime($election['start_date'])) . ' at ' . substr($election['start_time'], 0, 5);
+        return ['eligible' => false, 'reason' => 'Voting has not started yet. It opens on ' . $opens . '.', 'election' => $election, 'student' => $student, 'window' => 'before'];
     }
-    if ($today > $election['end_date']) {
-        return ['eligible' => false, 'reason' => 'This election has ended. Voting is closed.', 'election' => $election, 'student' => $student, 'window' => 'after'];
+    if ($now >= electionEndAt($election)) {
+        return ['eligible' => false, 'reason' => 'Voting time has ended (closed at ' . substr($election['end_time'], 0, 5) . '). Voting is closed.', 'election' => $election, 'student' => $student, 'window' => 'after'];
     }
 
     $attStmt = $pdo->prepare(
@@ -103,9 +104,10 @@ function getElectionPositionsForStudent(PDO $pdo, int $electionId, int $studentI
     $positions = $posStmt->fetchAll();
 
     $candStmt = $pdo->prepare(
-        "SELECT cd.*, c.name AS class_name, sec.name AS section_name
+        "SELECT cd.*, c.name AS class_name, COALESCE(CONCAT(b.code, ' - ', b.name), '') AS batch_label
          FROM candidates cd
-         JOIN classes c ON c.id = cd.class_id JOIN sections sec ON sec.id = cd.section_id
+         JOIN classes c ON c.id = cd.class_id
+         JOIN students st ON st.id = cd.student_id LEFT JOIN batches b ON b.id = st.batch_id
          WHERE cd.election_id = ? AND cd.position_id = ? AND cd.status = 'Active'
          ORDER BY cd.candidate_name"
     );

@@ -58,21 +58,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $sid = strtoupper(trim((string) ($_POST['student_id'] ?? '')));
         $st = null;
         if ($sid === '') {
-            $error = 'Enter your Student ID.';
+            $error = 'Geli Student ID-gaaga.';
         } else {
             $st = findSignupStudent($pdo, $sid);
             if (!$st) {
-                $error = 'No registered student has this Student ID. Check it, or contact the Social Affairs Office.';
+                $error = 'Arday leh Student ID-gan lama diiwaangelin. Hubi, ama la xiriir Guddiga Doorashada NAJUSGM.';
             } elseif (!normalizePhone($st['phone'])) {
-                $error = 'No telephone number is registered for this Student ID. Please contact the Social Affairs Office to add your Hormuud number.';
+                $error = 'Student ID-gan lambar telephone looma diiwaangelin. Fadlan la xiriir Guddiga Doorashada NAJUSGM si laguugu daro lambarkaaga.';
             } elseif ($st['activated_at']) {
-                $error = 'This account is already activated. Please log in. If you forgot your password, use "Forgot Password?".';
+                $error = 'Account-kan horey ayaa loo hawlgeliyay. Fadlan gal. Haddii aad password-ka ilowday, isticmaal "Forgot Password?".';
             } elseif ($st['student_status'] !== 'Active' || $st['user_status'] !== 'Active') {
-                $error = 'This student account is inactive. Please contact the Social Affairs Office.';
+                $error = 'Account-kan ardayga waa la joojiyay. Fadlan la xiriir Guddiga Doorashada NAJUSGM.';
             } elseif (otpTooSoon($pdo, (int) $st['user_id'], SIGNUP)) {
-                $error = 'A code was just sent to your phone. Please wait a minute before requesting another.';
+                $error = 'Code ayaa hadda telephone-kaaga loo diray. ' . otpWaitMessage(otpWaitSeconds($pdo, (int) $st['user_id'], SIGNUP));
             } elseif (!sendSignupCode($pdo, (int) $st['user_id'], $st['phone'])) {
-                $error = 'We could not send the SMS right now. Please try again later or contact the Social Affairs Office.';
+                $error = 'SMS-ka hadda lama diri karo. Fadlan isku day mar dambe ama la xiriir Guddiga Doorashada NAJUSGM.';
             } else {
                 logActivity($pdo, (int) $st['user_id'], 'Sign Up Started', 'Activation code sent by SMS');
                 $_SESSION['su_step'] = $step = 'otp';
@@ -81,7 +81,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $_SESSION['su_name'] = $st['student_name'];
                 $_SESSION['su_sid'] = $st['student_id'];
                 $_SESSION['su_vid'] = $st['voter_id'];
-                $info = 'A 6-digit code has been sent by SMS to ' . maskPhone($st['phone']) . '.';
+                $info = 'Code 6 god ah ayaa SMS ahaan loogu diray ' . maskPhone($st['phone']) . '.';
             }
         }
     }
@@ -90,11 +90,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     elseif ($action === 'resend' && $step === 'otp') {
         $uid = (int) ($_SESSION['su_user'] ?? 0);
         if (otpTooSoon($pdo, $uid, SIGNUP)) {
-            $error = 'Please wait a minute before requesting another code.';
+            $error = otpWaitMessage(otpWaitSeconds($pdo, $uid, SIGNUP));
         } elseif (!sendSignupCode($pdo, $uid, (string) ($_SESSION['su_phone'] ?? ''))) {
-            $error = 'We could not send the SMS right now. Please try again later.';
+            $error = 'SMS-ka hadda lama diri karo. Fadlan isku day mar dambe.';
         } else {
-            $info = 'A new code has been sent. Use the newest code only.';
+            $info = 'Code cusub ayaa la diray. Isticmaal code-ka ugu dambeeyay oo keliya.';
         }
     }
 
@@ -115,8 +115,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$uid || empty($_SESSION['su_verified']) || time() - $_SESSION['su_verified'] > OTP_VERIFIED_SECONDS) {
             clearSignupSession();
             $step = 'details';
-            $error = 'Your sign up session expired. Please start again.';
-        } elseif ($problem = passwordProblem($new, $confirm, [$_SESSION['su_sid'] ?? '', $_SESSION['su_vid'] ?? ''])) {
+            $error = 'Waqtiga isdiiwaangelintu wuu dhacay. Fadlan dib u bilow.';
+        } elseif ($problem = studentPasswordProblem($new, $confirm)) {
             $error = $problem;
         } else {
             // "activated_at IS NULL" makes sure an account is never activated twice.
@@ -127,9 +127,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             clearSignupSession();
             if ($upd->rowCount() !== 1) {
                 $step = 'details';
-                $error = 'This account is already activated. Please log in.';
+                $error = 'Account-kan horey ayaa loo hawlgeliyay. Fadlan gal.';
             } else {
                 logActivity($pdo, $uid, 'Account Activated', 'Student signed up and set a password');
+                // Log the student straight in and open the dashboard.
+                $login = attemptLogin($pdo, $sid, $new);
+                if ($login['success']) {
+                    flash('success', 'Hambalyo! Account-kaaga waa la hawlgeliyay. Ku soo dhowow.');
+                    redirect(roleHomePath('student'));
+                }
                 redirect(BASE_URL . '/auth/login.php?activated=1&u=' . rawurlencode($sid));
             }
         }
@@ -139,11 +145,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $schoolName = getSetting($pdo, 'school_name', 'Somali National University Galmudug Branch');
 $maskedPhone = isset($_SESSION['su_phone']) ? maskPhone($_SESSION['su_phone']) : '';
 $stepNo = ['details' => 1, 'otp' => 3, 'password' => 4][$step];
-$titles = ['details' => 'Student Sign Up', 'otp' => 'Verify Your Phone', 'password' => 'Create Your Password'];
+$titles = ['details' => 'Isdiiwaangelinta Ardayga', 'otp' => 'Xaqiiji Telephone-kaaga', 'password' => 'Samee Password-kaaga'];
 $subtitles = [
-    'details' => 'Activate the account the Social Affairs Office registered for you. Enter your Student ID and we will send a code by SMS to your registered Hormuud number.',
-    'otp' => 'We sent a 6-digit code by SMS to ' . $maskedPhone . '. It expires in ' . OTP_MINUTES . ' minutes.',
-    'password' => 'Hello ' . ($_SESSION['su_name'] ?? '') . '! Your phone is verified. Choose your password.',
+    'details' => 'Hawlgeli account-ka uu Guddiga Doorashada NAJUSGM kuu diiwaangeliyay. Geli Student ID-gaaga, code ayaana SMS laguugu soo diri doonaa.',
+    'otp' => 'Code 6 god ah ayaa SMS laguugu diray ' . $maskedPhone . '. Wuxuu dhacayaa ' . OTP_MINUTES . ' daqiiqo kadib.',
+    'password' => 'Soo dhowow ' . ($_SESSION['su_name'] ?? '') . '! Telephone-kaaga waa la xaqiijiyay. Dooro password-kaaga.',
 ];
 $icons = ['details' => 'user-plus', 'otp' => 'mobile-screen-button', 'password' => 'key'];
 $stepLabels = [1 => 'Details', 2 => 'Code sent', 3 => 'Verify', 4 => 'Password'];
@@ -202,11 +208,10 @@ $stepLabels = [1 => 'Details', 2 => 'Code sent', 3 => 'Verify', 4 => 'Password']
                 <label for="student_id">Student ID</label>
                 <div class="lp-input-group">
                     <i class="fa-solid fa-id-card lp-icon"></i>
-                    <input type="text" name="student_id" id="student_id" class="form-control text-uppercase" placeholder="e.g. SNU2026006" maxlength="30" required autofocus value="<?= e($_POST['student_id'] ?? '') ?>">
+                    <input type="text" name="student_id" id="student_id" class="form-control text-uppercase" placeholder="Enter Student ID" maxlength="30" required autofocus value="<?= e($_POST['student_id'] ?? '') ?>">
                 </div>
             </div>
-            <p class="small text-muted mb-3"><i class="fa-solid fa-mobile-screen-button"></i> The code goes by SMS to the Hormuud number (61 / 77) the Social Affairs Office registered for you.</p>
-            <button type="submit" class="lp-btn-submit">Send Code by SMS <i class="fa-solid fa-paper-plane"></i></button>
+            <button type="submit" class="lp-btn-submit">Send Code <i class="fa-solid fa-paper-plane"></i></button>
         </form>
 
         <?php elseif ($step === 'otp'): ?>
@@ -216,8 +221,7 @@ $stepLabels = [1 => 'Details', 2 => 'Code sent', 3 => 'Verify', 4 => 'Password']
             <div class="lp-field">
                 <label for="otp">6-digit Code</label>
                 <div class="lp-input-group">
-                    <i class="fa-solid fa-hashtag lp-icon"></i>
-                    <input type="text" name="otp" id="otp" class="form-control" inputmode="numeric" maxlength="6" pattern="\d{6}" autocomplete="one-time-code" placeholder="000000" style="letter-spacing:6px;font-weight:600;" required autofocus>
+                    <input type="text" name="otp" id="otp" class="form-control code-box" inputmode="numeric" maxlength="6" pattern="\d{6}" autocomplete="one-time-code" placeholder="000000" required autofocus>
                 </div>
             </div>
             <button type="submit" class="lp-btn-submit">Verify Code <i class="fa-solid fa-arrow-right"></i></button>
@@ -225,39 +229,33 @@ $stepLabels = [1 => 'Details', 2 => 'Code sent', 3 => 'Verify', 4 => 'Password']
         <form method="post" class="d-flex justify-content-between mt-3 small">
             <?= csrfField() ?>
             <button type="submit" name="action" value="restart" class="btn btn-link p-0 text-decoration-none"><i class="fa-solid fa-arrow-left"></i> Start again</button>
-            <button type="submit" name="action" value="resend" class="btn btn-link p-0 text-decoration-none">Resend code</button>
+            <?= otpResendButton(otpWaitSeconds($pdo, (int) ($_SESSION['su_user'] ?? 0), SIGNUP)) ?>
         </form>
-        <?php if (smsMode() === 'test'): ?>
-        <p class="small text-warning-emphasis bg-warning-subtle rounded p-2 mt-3 mb-0"><i class="fa-solid fa-flask"></i> <b>Test mode:</b> no real SMS is sent yet. The Social Affairs Office can read the code in Settings &rarr; SMS Test Outbox.</p>
-        <?php else: ?>
-        <p class="small text-muted mt-2 mb-0"><i class="fa-solid fa-circle-info"></i> No SMS after a minute? Check that your phone has signal, then press "Resend code".</p>
+        <?php if (smsMode() !== 'test'): ?>
+        <p class="small text-muted mt-2 mb-0"><i class="fa-solid fa-circle-info"></i> SMS ma kuu imaan hal daqiiqo kadib? Hubi in telephone-kaagu shabakad leeyahay, kadib riix "Resend Code".</p>
         <?php endif; ?>
 
         <?php else: ?>
-        <form method="post" novalidate>
+        <form method="post" id="pwForm" novalidate>
             <?= csrfField() ?>
             <input type="hidden" name="action" value="activate">
-            <?php foreach (['new_password' => 'New Password', 'confirm_password' => 'Confirm Password'] as $name => $label): ?>
-            <div class="lp-field">
-                <label for="<?= $name ?>"><?= $label ?></label>
+            <?php foreach (['new_password' => 'Password', 'confirm_password' => 'Mar kale geli (xaqiijin)'] as $name => $label): ?>
+            <div class="lp-field" id="<?= $name ?>_field" <?= $name === 'confirm_password' ? 'style="display:none"' : '' ?>>
+                <label for="<?= $name ?>" class="text-center"><?= $label ?></label>
                 <div class="lp-input-group">
-                    <i class="fa-solid fa-key lp-icon"></i>
-                    <input type="password" name="<?= $name ?>" id="<?= $name ?>" class="form-control" style="padding-right:42px;" minlength="8" maxlength="72" autocomplete="new-password" required <?= $name === 'new_password' ? 'autofocus' : '' ?>>
+                    <input type="password" name="<?= $name ?>" id="<?= $name ?>" class="form-control code-box" inputmode="numeric" pattern="\d{5}" maxlength="5" autocomplete="new-password" placeholder="00000" required <?= $name === 'new_password' ? 'autofocus' : '' ?>>
                     <button type="button" class="lp-toggle-password" tabindex="-1" aria-label="Show or hide password"><i class="fa-solid fa-eye"></i></button>
                 </div>
+                <div class="code-hint" id="<?= $name ?>_hint"></div>
             </div>
             <?php endforeach; ?>
-            <ul class="su-rules" id="rules">
-                <li data-rule="len">At least 8 characters</li>
-                <li data-rule="mix">Letters and numbers</li>
-                <li data-rule="same">Both passwords match</li>
-            </ul>
-            <button type="submit" class="lp-btn-submit">Activate Account <i class="fa-solid fa-check"></i></button>
+            <p class="small text-muted text-center mb-3">Lambarro isku xiga (12345) ama isku mid ah (11111) lama oggola.</p>
+            <button type="submit" class="lp-btn-submit" id="pwSubmit" style="display:none">Activate Account <i class="fa-solid fa-check"></i></button>
         </form>
         <?php endif; ?>
 
         <div class="text-center mt-4 small">
-            Already activated? <a href="<?= e(BASE_URL) ?>/auth/login.php" class="text-decoration-none" style="color:#0B8F4D;font-weight:600;">Log in</a>
+            Horey ma u hawlgelisay? <a href="<?= e(BASE_URL) ?>/auth/login.php" class="text-decoration-none" style="color:#0B8F4D;font-weight:600;">Login</a>
         </div>
     </div>
 </div>
@@ -272,13 +270,38 @@ document.querySelectorAll('.lp-toggle-password').forEach(function (btn) {
 });
 const otp = document.getElementById('otp');
 if (otp) otp.addEventListener('input', function () { this.value = this.value.replace(/\D/g, '').slice(0, 6); });
+if (otp) otp.addEventListener('input', function () { if (this.value.length === 6) this.form.submit(); });
+// Password: type 5 digits -> confirm box opens -> type them again -> account is activated automatically.
 const np = document.getElementById('new_password'), cp = document.getElementById('confirm_password');
 if (np && cp) {
-    const check = () => {
-        const v = np.value, ok = { len: v.length >= 8, mix: /[A-Za-z]/.test(v) && /\d/.test(v), same: v !== '' && v === cp.value };
-        document.querySelectorAll('#rules li').forEach(li => li.classList.toggle('ok', ok[li.dataset.rule]));
-    };
-    np.addEventListener('input', check); cp.addEventListener('input', check);
+    const nh = document.getElementById('new_password_hint'), ch = document.getElementById('confirm_password_hint');
+    const cf = document.getElementById('confirm_password_field');
+    const weak = v => '01234567890123'.includes(v) || '32109876543210'.includes(v) || /^(\d)\1{4}$/.test(v);
+    const hint = (el, msg, cls) => { el.textContent = msg; el.className = 'code-hint ' + (cls || ''); };
+    let sent = false;
+    np.addEventListener('input', function () {
+        this.value = this.value.replace(/\D/g, '').slice(0, 5);
+        cp.value = ''; cp.classList.remove('mismatch'); hint(ch, '');
+        if (this.value.length < 5) { cf.style.display = 'none'; hint(nh, ''); return; }
+        if (weak(this.value)) { cf.style.display = 'none'; hint(nh, 'Password-kan waa fudud yahay. Dooro lambarro kale.', 'bad'); return; }
+        hint(nh, 'Fiican. Hadda mar kale geli.', 'good');
+        cf.style.display = ''; cp.focus();
+    });
+    cp.addEventListener('input', function () {
+        this.value = this.value.replace(/\D/g, '').slice(0, 5);
+        this.classList.remove('mismatch'); hint(ch, '');
+        if (this.value.length < 5) return;
+        if (this.value !== np.value) {
+            this.classList.add('mismatch'); hint(ch, 'Labada password isma laha. Mar kale isku day.', 'bad');
+            setTimeout(() => { cp.value = ''; cp.classList.remove('mismatch'); cp.focus(); }, 900);
+            return;
+        }
+        if (sent) return;
+        sent = true;
+        hint(ch, 'Account-kaaga waa la hawlgelinayaa…', 'good');
+        np.readOnly = cp.readOnly = true;
+        document.getElementById('pwForm').submit();
+    });
 }
 </script>
 </body>

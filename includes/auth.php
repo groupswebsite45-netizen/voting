@@ -16,17 +16,17 @@ function attemptLogin(PDO $pdo, string $username, string $password): array
     $user = $stmt->fetch();
 
     if (!$user) {
-        return ['success' => false, 'message' => 'Invalid username or password.'];
+        return ['success' => false, 'message' => 'Username-ka ama password-ka waa khalad.'];
     }
 
     if (!empty($user['locked_until']) && strtotime($user['locked_until']) > time()) {
         $minutesLeft = (int) ceil((strtotime($user['locked_until']) - time()) / 60);
-        return ['success' => false, 'message' => "Too many login attempts. This account is locked. Try again in {$minutesLeft} minute(s)."];
+        return ['success' => false, 'message' => "Isku dayo badan oo khaldan ayaa la sameeyay. Account-kan waa la xiray. Isku day {$minutesLeft} daqiiqo kadib."];
     }
 
     // A student registered by the office must first activate the account with Sign Up.
     if ($user['role'] === 'student' && empty($user['activated_at'])) {
-        return ['success' => false, 'message' => 'This account is not activated yet. Click "Sign Up" to activate it with your Student ID (a code is sent by SMS to your phone).'];
+        return ['success' => false, 'message' => 'Account-kan weli lama hawlgelin. Riix "Sign Up" si aad Student ID-gaaga ugu hawlgeliso (code ayaa SMS laguugu soo dirayaa).'];
     }
 
     if (!password_verify($password, $user['password'])) {
@@ -35,14 +35,14 @@ function attemptLogin(PDO $pdo, string $username, string $password): array
             $lockUntil = date('Y-m-d H:i:s', time() + LOGIN_LOCKOUT_MINUTES * 60);
             $pdo->prepare('UPDATE users SET failed_attempts = ?, locked_until = ? WHERE id = ?')->execute([$attempts, $lockUntil, $user['id']]);
             logActivity($pdo, (int) $user['id'], 'Account Locked', 'Locked after ' . $attempts . ' failed login attempts');
-            return ['success' => false, 'message' => "Too many login attempts. Your account has been locked for " . LOGIN_LOCKOUT_MINUTES . " minutes."];
+            return ['success' => false, 'message' => "Isku dayo badan oo khaldan ayaa la sameeyay. Account-kaaga waa la xiray muddo " . LOGIN_LOCKOUT_MINUTES . " daqiiqo ah."];
         }
         $pdo->prepare('UPDATE users SET failed_attempts = ? WHERE id = ?')->execute([$attempts, $user['id']]);
-        return ['success' => false, 'message' => 'Invalid username or password.'];
+        return ['success' => false, 'message' => 'Username-ka ama password-ka waa khalad.'];
     }
 
     if ($user['status'] !== 'Active') {
-        return ['success' => false, 'message' => 'Account disabled. Please contact the Social Affairs Office.'];
+        return ['success' => false, 'message' => 'Account-kan waa la joojiyay. Fadlan la xiriir Guddiga Doorashada NAJUSGM.'];
     }
 
     // Prevent session fixation.

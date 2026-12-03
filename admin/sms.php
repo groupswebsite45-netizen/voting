@@ -1,0 +1,365 @@
+<?php
+/**
+ * Send SMS (Social Affairs Officer and Chairperson): choose who gets it (all students, faculties,
+ * batches), write it, check exactly what goes out, then send. History of every notice below.
+ */
+require_once __DIR__ . '/../config/config.php';
+requireStaff();
+
+// Active students per faculty and per batch (shown in the selects).
+$facRows = $pdo->query("SELECT c.id, c.code, c.name, COUNT(s.id) AS n
+                        FROM classes c LEFT JOIN students s ON s.class_id = c.id AND s.status = 'Active'
+                        WHERE c.status = 'Active' GROUP BY c.id ORDER BY c.code")->fetchAll();
+$batRows = $pdo->query("SELECT b.id, b.class_id, b.name, COUNT(s.id) AS n
+                        FROM batches b LEFT JOIN students s ON s.batch_id = b.id AND s.status = 'Active'
+                        GROUP BY b.id ORDER BY b.batch_number")->fetchAll();
+$allCount = (int) $pdo->query("SELECT COUNT(*) FROM students WHERE status = 'Active'")->fetchColumn();
+$batchesByFac = [];
+foreach ($batRows as $b) $batchesByFac[$b['class_id']][] = $b;
+
+$pageTitle = 'Send SMS';
+$activeMenu = 'sms';
+require_once __DIR__ . '/../includes/layout_start.php';
+?>
+<style>
+.sms-step { border: 1px solid var(--sjs-border); border-radius: 16px; background: var(--sjs-surface); position: relative; overflow: hidden; }
+.sms-step::before { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: linear-gradient(90deg, var(--sjs-green), rgba(30,126,52,.08)); }
+.sms-step h6 { font-weight: 800; display: flex; align-items: center; gap: .5rem; margin-bottom: .9rem; }
+.sms-step h6 .badge { font-weight: 600; }
+.sms-step .form-select { height: 48px; border-radius: 12px; font-weight: 600; }
+.aud-summary { display: flex; align-items: center; gap: .75rem; padding: .75rem 1rem; border-radius: 12px; background: rgba(30,126,52,.06); border: 1px solid rgba(30,126,52,.18); }
+.aud-summary .ic { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; background: var(--sjs-green); color: #fff; flex-shrink: 0; }
+.aud-summary .t { font-size: .78rem; color: var(--sjs-text-muted); }
+.aud-summary .v { font-weight: 800; }
+.test-row { border: 1px dashed var(--sjs-border); border-radius: 12px; padding: .75rem 1rem; }
+.ph-chip { border: 1px solid var(--sjs-border); background: var(--sjs-surface); border-radius: 999px; padding: .15rem .6rem; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .8rem; cursor: pointer; }
+.ph-chip:hover { border-color: var(--sjs-green); color: var(--sjs-green); }
+.sms-count { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .85rem; color: var(--sjs-text-muted); }
+.sms-count.over { color: #dc3545; font-weight: 700; }
+.chk-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem 1.5rem; }
+@media (min-width: 992px) { .chk-grid { grid-template-columns: repeat(4, 1fr); } }
+.chk-grid .k { font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--sjs-text-muted); }
+.chk-grid .v { font-size: 1.5rem; font-weight: 800; line-height: 1.2; }
+.chk-grid .s { font-size: .78rem; color: var(--sjs-text-muted); }
+.out-msg { border: 1px solid var(--sjs-border); border-radius: 12px; padding: .7rem .9rem; background: var(--sjs-gray-bg); }
+.out-msg + .out-msg { margin-top: .5rem; }
+.out-msg .who { font-size: .78rem; color: var(--sjs-text-muted); display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.out-msg .txt { white-space: pre-wrap; margin-top: .3rem; }
+.sending-card { border: 1px solid var(--sjs-green); border-radius: 16px; background: rgba(30,126,52,.05); }
+.hist-msg { max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+</style>
+
+<p class="text-muted mb-3">Dooro cidda loo dirayo, qor fariinta, kadibna hubi sida ay u baxayso <strong>kahor intaan la dirin</strong>.</p>
+
+<!-- Sending now (shown while a notice is going out) -->
+<div class="sending-card p-3 mb-3 d-none" id="sendingCard">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+        <div class="fw-bold"><span class="spinner-border spinner-border-sm text-success me-1" id="sendSpin"></span> <span id="sendTitle">Hadda la dirayo</span>
+            <span class="text-muted fw-normal small ms-1" id="sendLabel"></span></div>
+        <button class="btn btn-sm btn-outline-danger" id="btnStop"><i class="bi bi-stop-circle"></i> Jooji</button>
+    </div>
+    <div class="progress" style="height:10px"><div class="progress-bar bg-success" id="sendBar" style="width:0%"></div></div>
+    <div class="small mt-2" id="sendStats"></div>
+</div>
+
+<div class="row g-3">
+    <div class="col-12">
+        <!-- 1. Who gets it -->
+        <div class="sms-step p-3 p-md-4 mb-3">
+            <h6><i class="bi bi-people"></i> 1. Cidda loo dirayo</h6>
+            <div class="row g-3">
+                <div class="col-12 col-md-6">
+                    <label class="form-label fw-semibold small text-uppercase text-muted mb-1" for="audFac">Kulliyadda</label>
+                    <select class="form-select" id="audFac">
+                        <option value="all">Dhammaan kulliyadaha — <?= $allCount ?> arday</option>
+                        <?php foreach ($facRows as $f): ?>
+                            <option value="<?= (int) $f['id'] ?>" data-n="<?= (int) $f['n'] ?>" data-label="<?= e($f['code']) ?>" <?= $f['n'] ? '' : 'disabled' ?>><?= e($f['code'] . ' — ' . $f['name']) ?> (<?= (int) $f['n'] ?>)</option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label fw-semibold small text-uppercase text-muted mb-1" for="audBat">Batch-ka</label>
+                    <select class="form-select" id="audBat" disabled>
+                        <option value="all">Dhammaan batch-yada</option>
+                    </select>
+                </div>
+            </div>
+            <div class="aud-summary mt-3" id="audSummary"></div>
+        </div>
+
+        <!-- 2. What it says -->
+        <div class="sms-step p-3 p-md-4 mb-3">
+            <h6><i class="bi bi-chat-left-text"></i> 2. Fariinta
+                <select class="form-select form-select-sm ms-auto" id="tpl" style="max-width:230px">
+                    <option value="">Tusaalooyin…</option>
+                    <option value="Guddiga Doorashada NAJUSGM: Doorashada Ururka Ardayda waxay dhacaysaa [taariikh], saacadda [08:00 - 20:00]. Ardayga maalintaas Present ah oo keliya ayaa codeyn kara.">Ogeysiis doorasho</option>
+                    <option value="Guddiga Doorashada NAJUSGM: {first_name}, xasuusin: codbixintu waxay xirmaysaa maanta saacadda [20:00]. Gal system-ka oo codee.">Xasuusin codbixin</option>
+                    <option value="Guddiga Doorashada NAJUSGM: {first_name}, fadlan hawlgeli account-kaaga: bogga Sign Up geli Student ID-gaaga ({student_id}), code ayaa SMS laguugu soo diri doonaa.">Hawlgeli account-ka</option>
+                    <option value="Guddiga Doorashada NAJUSGM: Natiijada doorashada waa la shaaciyay. Hambalyo guulaystayaasha! Mahadsanidin dhammaan ardaydii codeysay.">Natiijada doorashada</option>
+                    <option value="Guddiga Doorashada NAJUSGM: Kulan muhiim ah ayaa la qabanayaa [taariikh] saacadda [10:00] goobta [meesha]. Fadlan ka soo qayb gal.">Kulan</option>
+                </select>
+            </h6>
+            <textarea class="form-control" id="msg" rows="4" maxlength="459" placeholder="Tusaale: Guddiga Doorashada NAJUSGM: Doorashadu waxay dhacaysaa berri 08:00 subaxnimo."></textarea>
+            <div class="d-flex flex-wrap align-items-center gap-2 mt-2">
+                <span class="sms-count" id="msgCount">0/459</span>
+                <?php foreach (['{student_name}' => 'magaca ardayga oo dhan', '{first_name}' => 'magaca hore', '{student_id}' => 'Student ID', '{faculty}' => 'kulliyadda', '{date}' => 'taariikhda maanta'] as $ph => $t): ?>
+                    <button type="button" class="ph-chip" data-ph="<?= $ph ?>" title="<?= e($t) ?>"><?= $ph ?></button>
+                <?php endforeach; ?>
+            </div>
+            <div class="form-text">Fariin magaca ardayga ku jiro waxaa loo diraa arday kasta gooni, sidaas darteed arday lambar wadaaga mid walba fariintiisa ayuu helaa (SMS kasta waa la xisaabiyaa). Fariin aan magac lahayn hal mar ayaa loo diraa lambar kasta.</div>
+            <div id="prevAlert" class="mt-3"></div>
+            <button class="btn btn-outline-success w-100 mt-2" id="btnPreview"><i class="bi bi-eye"></i> Hubi: sida ay u baxayso (lacag kuma baxayso)</button>
+        </div>
+
+        <!-- 3. Check it -->
+        <div class="d-none" id="checkWrap">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <h6 class="fw-bold mb-0"><i class="bi bi-clipboard-check"></i> 3. Hubi</h6>
+                <button class="btn btn-sm btn-link text-decoration-none" id="btnEdit"><i class="bi bi-arrow-left"></i> Wax ka beddel</button>
+            </div>
+            <div class="sms-step p-3 p-md-4 mb-3">
+                <div class="chk-grid" id="chkGrid"></div>
+                <div class="alert alert-warning py-2 small mt-3 mb-0 d-none" id="noPhoneWarn"></div>
+            </div>
+            <div class="sms-step p-3 p-md-4 mb-3">
+                <h6><i class="bi bi-send-check"></i> Sida ay u baxayso <span class="text-muted small fw-normal ms-1" id="encInfo"></span></h6>
+                <div id="samples"></div>
+            </div>
+            <div class="test-row mb-3">
+                <div class="fw-semibold small mb-2"><i class="bi bi-phone"></i> Tijaabi kahor: u dir hal fariin lambar adiga kuu gaar ah</div>
+                <div class="d-flex gap-2">
+                    <input type="tel" class="form-control" id="testPhone" placeholder="Telephone number" maxlength="16" inputmode="tel" style="max-width:260px">
+                    <button class="btn btn-outline-success" id="btnTest"><i class="bi bi-send"></i> U dir tijaabo</button>
+                </div>
+                <div class="small mt-2" id="testResult"></div>
+            </div>
+            <button class="btn btn-success btn-lg w-100 mb-3" id="btnSend"><i class="bi bi-send"></i> <span id="sendBtnText">U dir</span></button>
+        </div>
+    </div>
+
+</div>
+
+<!-- History -->
+<div class="card rounded-4 mt-1">
+    <div class="card-body">
+        <h6 class="fw-bold mb-3"><i class="bi bi-clock-history"></i> Fariimihii la diray</h6>
+        <div class="table-responsive">
+            <table class="table table-hover align-middle small mb-0">
+                <thead><tr><th>Taariikh</th><th>Cidda</th><th>Fariinta</th><th class="text-end">Tirada</th><th class="text-end">La diray</th><th class="text-end">Fashil</th><th>Xaalad</th><th>Qofka diray</th><th></th></tr></thead>
+                <tbody id="histBody"><tr><td colspan="9" class="text-center text-muted py-3">Loading…</td></tr></tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Detail -->
+<div class="modal fade" id="detailModal" tabindex="-1">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title" id="detTitle">Faahfaahin</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div class="out-msg mb-3"><div class="txt" id="detMsg"></div></div>
+                <table class="table table-sm small align-middle mb-0">
+                    <thead><tr><th>Telephone</th><th>Ardayga</th><th>Xaalad</th><th>Waqti</th></tr></thead>
+                    <tbody id="detBody"></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<?php
+$extraScripts = '<script>const SMS_BATCHES = ' . json_encode($batchesByFac) . '; const SMS_ALL = ' . $allCount . ';</script>' . <<<'JS'
+<script>
+(() => {
+const API = SJS.baseUrl + "/api/sms_broadcast.php";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const msg = $("msg");
+let preview = null;
+
+// ---------- 1. audience: faculty -> batch ----------
+const fac = $("audFac"), bat = $("audBat");
+function fillBatches() {
+    const list = SMS_BATCHES[fac.value] || [];
+    const facOpt = fac.selectedOptions[0];
+    bat.innerHTML = `<option value="all">Dhammaan batch-yada${fac.value === "all" ? "" : " — " + facOpt.dataset.n + " arday"}</option>`
+        + list.map(b => `<option value="${b.id}" ${+b.n ? "" : "disabled"}>${esc(b.name)} (${b.n})</option>`).join("");
+    bat.disabled = fac.value === "all";
+}
+function selection() {
+    if (fac.value === "all") return { all: true, fac: [], bat: [] };
+    if (bat.value === "all") return { all: false, fac: [fac.value], bat: [] };
+    return { all: false, fac: [], bat: [bat.value] };
+}
+function summary() {
+    let label, n;
+    if (fac.value === "all") { label = "Dhammaan ardayda (kulliyad iyo batch walba)"; n = SMS_ALL; }
+    else {
+        const o = fac.selectedOptions[0];
+        if (bat.value === "all") { label = o.textContent.replace(/ \(\d+\)$/, "") + " — dhammaan batch-yada"; n = o.dataset.n; }
+        else { const b = (SMS_BATCHES[fac.value] || []).find(x => String(x.id) === bat.value); label = o.dataset.label + " — " + b.name; n = b.n; }
+    }
+    $("audSummary").innerHTML = `<div class="ic"><i class="bi bi-people-fill"></i></div><div><div class="t">Fariintu waxay gaaraysaa</div><div class="v">${esc(label)} · ${n} arday</div></div>`;
+}
+fac.addEventListener("change", () => { fillBatches(); summary(); invalidate(); });
+bat.addEventListener("change", () => { summary(); invalidate(); });
+fillBatches(); summary();
+
+// ---------- 2. message ----------
+const GSM = /^[A-Za-z0-9 \r\n@£$¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ!"#¤%&'()*+,\-.\/:;<=>?¡ÄÖÑÜ§¿äöñüà^{}\\\[~\]|€]*$/;
+function parts(t) {
+    const gsm = GSM.test(t); let len = [...t].length;
+    if (gsm) len += (t.match(/[\^{}\\\[~\]|€]/g) || []).length;
+    const one = gsm ? 160 : 70, multi = gsm ? 153 : 67;
+    return { len, gsm, parts: len === 0 ? 0 : (len <= one ? 1 : Math.ceil(len / multi)) };
+}
+function counter() {
+    const p = parts(msg.value), c = $("msgCount");
+    c.textContent = [...msg.value].length + "/459 · " + p.parts + " SMS" + (p.gsm ? "" : " (Unicode)");
+    c.classList.toggle("over", p.parts > 3);
+}
+msg.addEventListener("input", () => { counter(); invalidate(); });
+document.querySelectorAll(".ph-chip").forEach(b => b.addEventListener("click", () => {
+    const s = msg.selectionStart ?? msg.value.length, e = msg.selectionEnd ?? s;
+    msg.value = msg.value.slice(0, s) + b.dataset.ph + msg.value.slice(e);
+    msg.focus(); msg.selectionStart = msg.selectionEnd = s + b.dataset.ph.length;
+    counter(); invalidate();
+}));
+$("tpl").addEventListener("change", function () { if (this.value) { msg.value = this.value; counter(); invalidate(); msg.focus(); } this.value = ""; });
+
+function formData(action) {
+    const s = selection(), fd = new FormData();
+    fd.append("action", action); fd.append("message", msg.value);
+    if (s.all) fd.append("all", "1");
+    s.fac.forEach(id => fd.append("faculties[]", id)); s.bat.forEach(id => fd.append("batches[]", id));
+    return fd;
+}
+function invalidate() { preview = null; $("checkWrap").classList.add("d-none"); $("prevAlert").innerHTML = ""; }
+
+// ---------- 3. check ----------
+$("btnPreview").addEventListener("click", async () => {
+    const btn = $("btnPreview"); btn.disabled = true;
+    const res = await SJS.api(API, { method: "POST", body: formData("preview") });
+    btn.disabled = false;
+    if (!res.success) { $("prevAlert").innerHTML = `<div class="alert alert-danger py-2 mb-0">${esc(res.message)}</div>`; return; }
+    preview = res;
+    const k = (key, v, sub) => `<div><div class="k">${key}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
+    $("chkGrid").innerHTML =
+        k("Cidda", res.students, esc(res.label)) +
+        k("Fariimo", res.recipients, res.phones + " lambar telephone") +
+        k("SMS-yada", res.sms, "credit-ka ayaa laga jarayaa") +
+        k("Habka", res.mode === "test" ? "Test" : "Hormuud", res.mode === "test" ? "SMS dhab ah lama dirayo" : "SMS dhab ah");
+    $("noPhoneWarn").classList.toggle("d-none", !res.no_phone);
+    $("noPhoneWarn").innerHTML = `<i class="bi bi-exclamation-triangle"></i> ${res.no_phone} arday lambar telephone sax ah ma laha, looma diri doono.`;
+    const first = res.samples[0];
+    $("encInfo").textContent = (first.encoding === "GSM" ? "GSM — 160 xaraf hal SMS" : "Unicode — 70 xaraf hal SMS");
+    $("samples").innerHTML = res.samples.map(x => `<div class="out-msg"><div class="who"><span><strong>${esc(x.phone)}</strong> · ${esc(x.names)}</span><span>${x.chars} xaraf · ${x.parts} SMS</span></div><div class="txt">${esc(x.text)}</div></div>`).join("")
+        + (res.recipients > res.samples.length ? `<div class="small text-muted mt-2">… iyo ${res.recipients - res.samples.length} kale.</div>` : "");
+    $("sendBtnText").textContent = "U dir " + res.recipients + (res.recipients === 1 ? " qof" : " qof") + " (" + res.sms + " SMS)";
+    $("checkWrap").classList.remove("d-none");
+    $("checkWrap").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+$("btnEdit").addEventListener("click", () => { invalidate(); msg.focus(); });
+
+// ---------- send ----------
+let running = null;
+$("btnSend").addEventListener("click", () => {
+    if (!preview) return;
+    SJS.confirmAction(`Ma hubtaa inaad u dirto ${preview.recipients} fariin (${preview.sms} SMS) — ${preview.label}? Marka la diro dib looma soo celin karo.`, async () => {
+        $("btnSend").disabled = true;
+        const res = await SJS.api(API, { method: "POST", body: formData("create") });
+        $("btnSend").disabled = false;
+        if (!res.success) { SJS.toast(res.message, "danger"); return; }
+        msg.value = ""; counter(); fac.value = "all"; fillBatches(); summary(); invalidate();
+        run(res.progress);
+    });
+});
+function showProgress(p) {
+    $("sendingCard").classList.remove("d-none");
+    const pct = p.total ? Math.round(100 * p.done / p.total) : 0;
+    $("sendBar").style.width = pct + "%";
+    $("sendLabel").textContent = "· " + (p.label || "");
+    $("sendStats").innerHTML = `<strong>${p.done}</strong> / ${p.total} · <span class="text-success">${p.sent} la diray</span>` + (p.failed ? ` · <span class="text-danger">${p.failed} fashilmay</span>` : "");
+    const live = p.status === "Sending";
+    $("sendSpin").classList.toggle("d-none", !live); $("btnStop").classList.toggle("d-none", !live);
+    $("sendTitle").textContent = live ? "Hadda la dirayo" : (p.status === "Done" ? "Waa la diray ✔" : "Waa la joojiyay");
+}
+async function run(p) {
+    running = p.id; showProgress(p);
+    while (running === p.id && p.status === "Sending") {
+        const fd = new FormData(); fd.append("action", "send_chunk"); fd.append("id", p.id);
+        const res = await SJS.api(API, { method: "POST", body: fd });
+        if (!res.success) { SJS.toast(res.message, "danger"); break; }
+        p = res.progress; showProgress(p);
+        if (res.busy) await new Promise(r => setTimeout(r, 1500));
+    }
+    if (running === p.id) running = null;
+    loadHistory();
+    if (p.status === "Done") SJS.toast(`Waa la diray: ${p.sent} fariin` + (p.failed ? `, ${p.failed} fashilmay` : ""), p.failed ? "warning" : "success");
+}
+$("btnStop").addEventListener("click", async () => {
+    if (!running) return;
+    const fd = new FormData(); fd.append("action", "stop"); fd.append("id", running);
+    const res = await SJS.api(API, { method: "POST", body: fd });
+    if (res.success) { const id = running; running = null; showProgress(res.progress); loadHistory(); }
+});
+
+// ---------- one test SMS to a number of your own ----------
+$("btnTest").addEventListener("click", async () => {
+    const fd = formData("test_send"); fd.append("phone", $("testPhone").value);
+    const btn = $("btnTest"); btn.disabled = true; btn.innerHTML = `<span class="spinner-border spinner-border-sm"></span> Waa la dirayaa…`;
+    const res = await SJS.api(API, { method: "POST", body: fd });
+    btn.disabled = false; btn.innerHTML = `<i class="bi bi-send"></i> U dir tijaabo`;
+    $("testResult").innerHTML = `<span class="${res.success ? "text-success" : "text-danger"}"><i class="bi ${res.success ? "bi-check-circle" : "bi-x-circle"}"></i> ${esc(res.message)}</span>`;
+});
+
+// ---------- history ----------
+const badge = s => ({ Done: "bg-success", Sending: "bg-primary", Stopped: "bg-secondary" }[s] || "bg-secondary");
+const statusSo = s => ({ Done: "La diray", Sending: "Socda", Stopped: "La joojiyay" }[s] || s);
+async function loadHistory() {
+    const res = await SJS.api(API + "?action=list");
+    const rows = res.data || [];
+    $("histBody").innerHTML = rows.length ? rows.map(r => `<tr>
+        <td class="text-nowrap">${esc(r.created_at.slice(0, 16))}</td>
+        <td>${esc(r.target_label)}</td>
+        <td><div class="hist-msg" title="${esc(r.message)}">${esc(r.message)}</div></td>
+        <td class="text-end">${r.total}</td><td class="text-end text-success">${r.sent}</td>
+        <td class="text-end ${+r.failed ? "text-danger fw-bold" : "text-muted"}">${r.failed}</td>
+        <td><span class="badge ${badge(r.status)}">${statusSo(r.status)}</span></td>
+        <td>${esc(r.sender || "")}</td>
+        <td class="text-nowrap text-end">
+            <button class="btn btn-sm btn-outline-secondary" onclick="smsDetail(${r.id})" title="Eeg"><i class="bi bi-eye"></i></button>
+            ${r.status === "Stopped" && +r.sent + +r.failed < +r.total ? `<button class="btn btn-sm btn-outline-primary" onclick="smsAgain(${r.id}, 'resume')" title="Sii wad"><i class="bi bi-play"></i></button>` : ""}
+            ${+r.failed && r.status !== "Sending" ? `<button class="btn btn-sm btn-outline-danger" onclick="smsAgain(${r.id}, 'retry_failed')" title="Dib u dir kuwii fashilmay"><i class="bi bi-arrow-repeat"></i></button>` : ""}
+        </td></tr>`).join("") : `<tr><td colspan="9" class="text-center text-muted py-3">Weli fariin lama dirin.</td></tr>`;
+}
+window.smsDetail = async id => {
+    const res = await SJS.api(API + "?action=detail&id=" + id);
+    if (!res.success) return SJS.toast(res.message, "danger");
+    const b = res.broadcast;
+    $("detTitle").textContent = b.target_label + " · " + b.created_at.slice(0, 16);
+    $("detMsg").textContent = b.message;
+    const st = { Sent: "bg-success", Test: "bg-warning text-dark", Failed: "bg-danger", Pending: "bg-secondary" };
+    $("detBody").innerHTML = res.recipients.map(r => `<tr><td class="text-nowrap">${esc(r.phone_fmt)}</td><td>${esc(r.student_names)}</td>
+        <td><span class="badge ${st[r.status]}">${r.status}</span>${r.error ? `<div class="text-danger" style="font-size:11px">${esc(r.error)}</div>` : ""}</td>
+        <td class="text-nowrap">${esc((r.sent_at || "").slice(11, 19))}</td></tr>`).join("");
+    bootstrap.Modal.getOrCreateInstance($("detailModal")).show();
+};
+window.smsAgain = (id, action) => {
+    const q = action === "resume" ? "Sii wad dirista fariintan (kuwii aan weli loo dirin)?" : "Dib ugu dir kuwii fashilmay?";
+    SJS.confirmAction(q, async () => {
+        const fd = new FormData(); fd.append("action", action); fd.append("id", id);
+        const res = await SJS.api(API, { method: "POST", body: fd });
+        if (!res.success) return SJS.toast(res.message, "danger");
+        run(res.progress);
+    });
+};
+
+counter(); loadHistory();
+// A notice still going out (e.g. the page was reloaded while sending): carry on.
+SJS.api(API + "?action=active").then(r => { if (r.progress && !running) run(r.progress); });
+})();
+</script>
+JS;
+require_once __DIR__ . '/../includes/layout_end.php';

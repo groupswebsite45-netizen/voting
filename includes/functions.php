@@ -3,31 +3,10 @@
  * General-purpose helper functions shared across the whole app.
  */
 
-/** Faculties (with at least one stream) and their streams, for the dependent Faculty/Department dropdowns. */
-function getClassStreamData(PDO $pdo): array
+/** Active faculties, for the Faculty dropdowns (the system has no departments or semesters). */
+function getFaculties(PDO $pdo): array
 {
-    $classes = $pdo->query(
-        "SELECT c.id, c.name FROM classes c
-         WHERE c.status = 'Active' AND EXISTS (SELECT 1 FROM class_sections cs WHERE cs.class_id = c.id)
-         ORDER BY c.id"
-    )->fetchAll();
-    $map = [];
-    $rows = $pdo->query(
-        "SELECT cs.class_id, s.id, s.name FROM class_sections cs
-         JOIN sections s ON s.id = cs.section_id AND s.status = 'Active'
-         ORDER BY cs.class_id, s.name"
-    )->fetchAll();
-    foreach ($rows as $r) {
-        $map[(int) $r['class_id']][] = ['id' => (int) $r['id'], 'name' => $r['name']];
-    }
-    return ['classes' => $classes, 'map' => $map];
-}
-
-function classHasStream(PDO $pdo, int $classId, int $sectionId): bool
-{
-    $stmt = $pdo->prepare('SELECT COUNT(*) FROM class_sections WHERE class_id = ? AND section_id = ?');
-    $stmt->execute([$classId, $sectionId]);
-    return (int) $stmt->fetchColumn() > 0;
+    return $pdo->query("SELECT id, code, name FROM classes WHERE status = 'Active' ORDER BY name")->fetchAll();
 }
 
 /** Academic year label (e.g. 2026-2027) for a date; the school year starts in August. */
@@ -44,28 +23,46 @@ function electionMaxDate(): string
     return substr(academicYearFor(), 5, 4) . '-12-31';
 }
 
-/**
- * Validates an election's start/end dates. A date that is unchanged on edit
- * ($currentStart / $currentEnd) is not re-checked against "today", so a running
- * election can still be renamed. Returns an error message, or null when valid.
- */
-function validateElectionDates(string $start, string $end, ?string $currentStart = null, ?string $currentEnd = null): ?string
+/** "08:00" / "08:00:00" -> "08:00:00", or null when it is not a valid time of day. */
+function normalizeTime(string $t): ?string
 {
-    $today = date('Y-m-d');
-    $max = electionMaxDate();
+    if (!preg_match('/^([01]\d|2[0-3]):([0-5]\d)(:([0-5]\d))?$/', trim($t), $m)) return null;
+    return $m[1] . ':' . $m[2] . ':' . ($m[4] ?? '00');
+}
+
+/** Opening / closing moment of an election as "Y-m-d H:i:s" (server time, Africa/Mogadishu). */
+function electionStartAt(array $e): string { return $e['start_date'] . ' ' . ($e['start_time'] ?? '00:00:00'); }
+function electionEndAt(array $e): string { return $e['end_date'] . ' ' . ($e['end_time'] ?? '23:59:59'); }
+
+/** "03 Dec 2026, 08:00 – 16:00" (one day) or "03 Dec 2026 08:00 → 05 Dec 2026 16:00". */
+function formatElectionWindow(array $e): string
+{
+    $d = fn($x) => date('d M Y', strtotime($x));
+    $t = fn($x) => substr((string) $x, 0, 5);
+    $st = $e['start_time'] ?? '00:00:00'; $et = $e['end_time'] ?? '23:59:59';
+    return $e['start_date'] === $e['end_date']
+        ? $d($e['start_date']) . ', ' . $t($st) . ' – ' . $t($et)
+        : $d($e['start_date']) . ' ' . $t($st) . ' → ' . $d($e['end_date']) . ' ' . $t($et);
+}
+
+/**
+ * Checks an election's opening and closing date + time. One-day elections are allowed (same date, later end time).
+ * A value that is already saved may stay in the past (an election that is running).
+ */
+function validateElectionWindow(string $start, string $startTime, string $end, string $endTime, ?string $currentStartAt = null, ?string $currentEndAt = null): ?string
+{
     $ok = fn($d) => (bool) preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) && strtotime($d) !== false && date('Y-m-d', strtotime($d)) === $d;
-    if (!$ok($start) || !$ok($end)) {
-        return 'Please choose a valid start date and end date.';
+    if (!$ok($start) || !$ok($end)) return 'Please choose a valid start date and end date.';
+    $st = normalizeTime($startTime); $et = normalizeTime($endTime);
+    if (!$st || !$et) return 'Please choose a valid start time and end time.';
+    $startAt = "$start $st"; $endAt = "$end $et";
+    $now = date('Y-m-d H:i:00');
+    $max = electionMaxDate();
+    if (($startAt < $now && $startAt !== $currentStartAt) || ($endAt < $now && $endAt !== $currentEndAt)) {
+        return 'Past dates and times are not allowed. Please choose a time from now on.';
     }
-    if (($start < $today && $start !== $currentStart) || ($end < $today && $end !== $currentEnd)) {
-        return 'Past dates are not allowed. Please select a future date.';
-    }
-    if ($start > $max || $end > $max) {
-        return 'Election dates cannot be scheduled too far in the future.';
-    }
-    if ($end <= $start) {
-        return 'End date must be after the start date.';
-    }
+    if ($start > $max || $end > $max) return 'Election dates cannot be scheduled too far in the future.';
+    if ($endAt <= $startAt) return 'The end (date and time) must be after the start.';
     return null;
 }
 
@@ -75,28 +72,59 @@ function academicYearShort(string $academicYear): string
     return substr($academicYear, 2, 2);
 }
 
-/** Status an election should have on a given day, from its dates alone. */
-function electionStatusFromDates(string $startDate, string $endDate, ?string $today = null): string
+/**
+ * Live countdown box for a Scheduled ("Voting opens in ...") or Active ("Voting closes in ...") election.
+ * The seconds come from the server clock; at zero the page reloads so the server decides again.
+ */
+function electionCountdownHtml(array $e): string
 {
-    $today = $today ?: date('Y-m-d');
-    if ($today < $startDate) return 'Scheduled';
-    if ($today <= $endDate) return 'Active';
+    $now = time();
+    $open = strtotime(electionStartAt($e)); $close = strtotime(electionEndAt($e));
+    if ($e['status'] === 'Scheduled' && $now < $open) { $left = $open - $now; $label = 'Voting opens in'; $cls = 'info'; $at = 'Opens ' . date('d M Y, H:i', $open); }
+    elseif ($e['status'] === 'Active' && $now < $close) { $left = $close - $now; $label = 'Voting closes in'; $cls = 'success'; $at = 'Closes ' . date('d M Y, H:i', $close); }
+    else return '';
+    $id = 'cd' . bin2hex(random_bytes(3));
+    return '<div class="alert alert-' . $cls . ' d-flex flex-wrap align-items-center gap-2 py-2 mb-3"><i class="bi bi-stopwatch"></i> <span>' . $label
+        . ' <strong id="' . $id . '" data-left="' . $left . '" style="font-variant-numeric:tabular-nums">…</strong></span>'
+        . '<span class="small text-muted ms-auto">' . e($at) . ' (Somalia time)</span></div>'
+        . '<script>(function () { var el = document.getElementById("' . $id . '"), end = Date.now() + (+el.dataset.left) * 1000;'
+        . 'function tick() { var s = Math.max(0, Math.round((end - Date.now()) / 1000)), d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;'
+        . ' el.textContent = (d ? d + "d " : "") + h + ":" + String(m).padStart(2, "0") + ":" + String(x).padStart(2, "0");'
+        . ' if (s <= 0) { clearInterval(t); setTimeout(function () { location.reload(); }, 1500); } }'
+        . 'var t = setInterval(tick, 1000); tick(); })();</script>';
+}
+
+/** Status an election should have now, from its opening and closing moment ("Y-m-d H:i:s"). */
+function electionStatusAt(string $startAt, string $endAt, ?string $now = null): string
+{
+    $now = $now ?: date('Y-m-d H:i:s');
+    if ($now < $startAt) return 'Scheduled';
+    if ($now < $endAt) return 'Active';
     return 'Closed';
 }
 
-/** Draft, Closed and Cancelled are manual/final; a Scheduled or Active election follows its dates (and closes itself after its end date). */
+/** Draft, Closed and Cancelled are manual/final; a Scheduled or Active election follows its date + time (and closes itself at its end time). */
 function syncElectionStatuses(PDO $pdo): void
 {
-    $pdo->exec(
-        "UPDATE elections
-         SET status = CASE WHEN CURDATE() < start_date THEN 'Scheduled'
-                           WHEN CURDATE() <= end_date THEN 'Active'
-                           ELSE 'Closed' END
-         WHERE status IN ('Scheduled','Active')
-           AND status <> CASE WHEN CURDATE() < start_date THEN 'Scheduled'
-                              WHEN CURDATE() <= end_date THEN 'Active'
-                              ELSE 'Closed' END"
-    );
+    $case = "CASE WHEN NOW() < TIMESTAMP(start_date, start_time) THEN 'Scheduled'
+                  WHEN NOW() < TIMESTAMP(end_date, end_time) THEN 'Active'
+                  ELSE 'Closed' END";
+    $pdo->exec("UPDATE elections SET status = $case WHERE status IN ('Scheduled','Active') AND status <> $case");
+}
+
+/** Default student picture: the male / female profile image from img/. */
+function studentAvatarUrl(?string $gender): string
+{
+    return BASE_URL . ($gender === 'Female' ? '/img/Female_profile.png' : '/img/male_profile.jpg');
+}
+
+/** The student's own uploaded picture (My Profile), or the default male / female picture. */
+function studentPhotoUrl(?string $photo, ?string $gender): string
+{
+    if ($photo && preg_match('/^[a-f0-9]{32}\.(jpg|png|webp)$/', $photo) && is_file(UPLOAD_PATH_STUDENTS . '/' . $photo)) {
+        return UPLOAD_URL_STUDENTS . '/' . $photo;
+    }
+    return studentAvatarUrl($gender);
 }
 
 function adminImageUrl(?string $photo): string
@@ -106,7 +134,7 @@ function adminImageUrl(?string $photo): string
 
 /* ---------------- Attendance Takers (Election Committee) ----------------
  * An Attendance Taker is a registered student who takes attendance for the
- * faculties/departments assigned to them. They log in with their own student
+ * faculties assigned to them. They log in with their own student
  * account; these helpers tell whether the signed-in student is one.
  */
 
@@ -151,7 +179,7 @@ function isChairperson(PDO $pdo): bool
     return getMyChairId($pdo) !== null;
 }
 
-/** Officer or Chairperson: sees every faculty / department / batch. */
+/** Officer or Chairperson: sees every faculty / batch. */
 function hasFullScope(PDO $pdo): bool
 {
     return currentRole() === 'admin' || isChairperson($pdo);
@@ -202,65 +230,71 @@ function getMyStudentRecordId(PDO $pdo): ?int
     return ($id = $s->fetchColumn()) ? (int) $id : null;
 }
 
-/** [[class_id, section_id], ...] the signed-in attendance taker may take attendance for. */
-function getTakerPairs(PDO $pdo): array
+/** Faculty ids (classes.id) the signed-in attendance taker may take attendance for. */
+function getTakerFacultyIds(PDO $pdo): array
 {
     $tid = getMyTakerId($pdo);
     if (!$tid) return [];
-    $s = $pdo->prepare('SELECT class_id, section_id FROM attendance_taker_scopes WHERE taker_id = ?');
+    $s = $pdo->prepare('SELECT DISTINCT class_id FROM attendance_taker_scopes WHERE taker_id = ?');
     $s->execute([$tid]);
-    return array_map(fn($r) => [(int) $r['class_id'], (int) $r['section_id']], $s->fetchAll());
+    return array_map('intval', $s->fetchAll(PDO::FETCH_COLUMN));
 }
 
-function takerHasPair(PDO $pdo, int $classId, int $sectionId): bool
+/** Batch ids an Attendance Taker is limited to ([] = every batch of their faculty, or full scope). */
+function getTakerBatchIds(PDO $pdo): array
 {
-    if (hasFullScope($pdo)) return true;
-    foreach (getTakerPairs($pdo) as [$c, $sec]) {
-        if ($c === $classId && $sec === $sectionId) return true;
-    }
-    return false;
+    if (hasFullScope($pdo)) return [];
+    $tid = getMyTakerId($pdo);
+    if (!$tid) return [];
+    $s = $pdo->prepare('SELECT batch_id FROM attendance_taker_scopes WHERE taker_id = ? AND batch_id IS NOT NULL');
+    $s->execute([$tid]);
+    return array_map('intval', $s->fetchAll(PDO::FETCH_COLUMN));
 }
 
-/** Faculty/department choices for dropdowns: everything for the Social Affairs Officer, only assigned pairs for an attendance taker. */
-function getAllowedClassStream(PDO $pdo): array
+/**
+ * May the current user take/see attendance for this faculty + batch?
+ * $batchId: a batch id, 0 = all batches, -1 = students without a batch.
+ * A taker limited to some batches must choose one of them.
+ */
+function takerHasBatch(PDO $pdo, int $classId, int $batchId): bool
 {
-    $all = getClassStreamData($pdo);
+    if (!takerHasFaculty($pdo, $classId)) return false;
+    $only = getTakerBatchIds($pdo);
+    return !$only || in_array($batchId, $only, true);
+}
+
+/** May the current user take attendance for this faculty? (Officer / Chairperson: every faculty.) */
+function takerHasFaculty(PDO $pdo, int $classId): bool
+{
+    return hasFullScope($pdo) || in_array($classId, getTakerFacultyIds($pdo), true);
+}
+
+/** Faculty choices for attendance dropdowns: all for the officer/chairperson, only assigned ones for a taker. */
+function getAllowedFaculties(PDO $pdo): array
+{
+    $all = getFaculties($pdo);
     if (hasFullScope($pdo)) return $all;
-    $allowed = [];
-    foreach (getTakerPairs($pdo) as [$c, $sec]) $allowed[$c][$sec] = true;
-    $classes = array_values(array_filter($all['classes'], fn($c) => isset($allowed[$c['id']])));
-    $map = [];
-    foreach ($allowed as $c => $streams) {
-        $map[$c] = array_values(array_filter($all['map'][$c] ?? [], fn($sec) => isset($streams[$sec['id']])));
-    }
-    return ['classes' => $classes, 'map' => $map];
+    $ids = getTakerFacultyIds($pdo);
+    return array_values(array_filter($all, fn($c) => in_array((int) $c['id'], $ids, true)));
 }
 
-/** Batches (with semester) the current user may take attendance for: all for the officer, assigned pairs for a taker. */
+/** Batches the current user may take attendance for: all for the officer, the assigned faculties' batches for a taker. */
 function getAttendanceBatches(PDO $pdo): array
 {
-    $rows = $pdo->query(
-        "SELECT b.id, b.class_id, b.section_id, b.code, b.name, b.status, b.semester_id, sm.name AS semester
-         FROM batches b JOIN semesters sm ON sm.id = b.semester_id ORDER BY b.batch_number"
-    )->fetchAll();
+    $rows = $pdo->query("SELECT id, class_id, code, name, status FROM batches ORDER BY batch_number")->fetchAll();
     if (hasFullScope($pdo)) return $rows;
-    $allowed = [];
-    foreach (getTakerPairs($pdo) as [$c, $sec]) $allowed[$c . '-' . $sec] = true;
-    return array_values(array_filter($rows, fn($b) => isset($allowed[$b['class_id'] . '-' . $b['section_id']])));
+    $ids = getTakerFacultyIds($pdo);
+    $only = getTakerBatchIds($pdo);
+    return array_values(array_filter($rows, fn($b) => in_array((int) $b['class_id'], $ids, true)
+        && (!$only || in_array((int) $b['id'], $only, true))));
 }
 
-/** True when the batch belongs to that faculty + department. */
-function batchInPair(PDO $pdo, int $batchId, int $classId, int $sectionId): bool
+/** True when the batch belongs to that faculty. */
+function batchInFaculty(PDO $pdo, int $batchId, int $classId): bool
 {
-    $s = $pdo->prepare('SELECT COUNT(*) FROM batches WHERE id = ? AND class_id = ? AND section_id = ?');
-    $s->execute([$batchId, $classId, $sectionId]);
+    $s = $pdo->prepare('SELECT COUNT(*) FROM batches WHERE id = ? AND class_id = ?');
+    $s->execute([$batchId, $classId]);
     return (int) $s->fetchColumn() > 0;
-}
-
-/** Semesters in order (Foundation 1 ... Semester 8). */
-function getSemesters(PDO $pdo): array
-{
-    return $pdo->query('SELECT id, name FROM semesters ORDER BY sort_order, id')->fetchAll();
 }
 
 /** Attendance Taker code: SNUAT26 + four random, non-sequential digits; unique. */
@@ -275,15 +309,6 @@ function generateTakerCode(PDO $pdo): string
         if ((int) $stmt->fetchColumn() === 0) return $code;
     }
     throw new RuntimeException('Unable to generate a unique Attendance Taker code, please try again.');
-}
-
-/** {"Faculty name": ["Department", ...], ...} - the streams each class really has, for filter dropdowns. */
-function getStreamNamesByClassName(PDO $pdo): array
-{
-    $d = getClassStreamData($pdo);
-    $out = [];
-    foreach ($d['classes'] as $c) $out[$c['name']] = array_column($d['map'][$c['id']] ?? [], 'name');
-    return $out;
 }
 
 /** True for 4-digit strings that run up or down (1234, 4567, 9876) or repeat one digit (1111). */
@@ -384,7 +409,7 @@ function normalizePhone(?string $raw): ?string
 }
 
 /** The message shown when a phone number is not a valid Hormuud number. */
-const PHONE_RULE = 'Enter a Hormuud number starting with 61 or 77, e.g. 615837586 or 0615837586.';
+const PHONE_RULE = 'Enter a valid telephone number.';
 
 /** Display form: 061 583 7586 */
 function formatPhone(?string $phone): string
@@ -393,11 +418,11 @@ function formatPhone(?string $phone): string
     return strlen($p) === 9 ? '0' . substr($p, 0, 2) . ' ' . substr($p, 2, 3) . ' ' . substr($p, 5) : $p;
 }
 
-/** Masked for "the code was sent to ..." : 61*****86 */
+/** Masked for "the code was sent to ..." : only the last two digits are shown (*******86). */
 function maskPhone(?string $phone): string
 {
     $p = (string) $phone;
-    return strlen($p) >= 4 ? substr($p, 0, 2) . str_repeat('*', strlen($p) - 4) . substr($p, -2) : $p;
+    return strlen($p) >= 4 ? str_repeat('*', strlen($p) - 2) . substr($p, -2) : $p;
 }
 
 /** "a Student account" / "a Social Affairs Officer account" for the user that already has this phone, or null. */
@@ -438,6 +463,23 @@ function generateUniqueCode(PDO $pdo, string $table, string $column, string $pre
         }
     }
     throw new RuntimeException('Unable to generate a unique code, please try again.');
+}
+
+/** Voter ID prefix: VSNUGM26 -> VSNUGM260001, VSNUGM260002, ... */
+function voterIdPrefix(PDO $pdo): string
+{
+    $p = trim(getSetting($pdo, 'voter_id_prefix', 'VSNUGM26'));
+    return $p !== '' ? $p : 'VSNUGM26';
+}
+
+/** The next sequential Voter ID (highest existing number + 1, at least 4 digits). */
+function nextVoterId(PDO $pdo): string
+{
+    $prefix = voterIdPrefix($pdo);
+    $s = $pdo->prepare('SELECT MAX(CAST(SUBSTRING(voter_id, ?) AS UNSIGNED)) FROM students WHERE voter_id LIKE ? AND SUBSTRING(voter_id, ?) REGEXP \'^[0-9]+$\'');
+    $start = strlen($prefix) + 1;
+    $s->execute([$start, str_replace(['%', '_'], ['\%', '\_'], $prefix) . '%', $start]);
+    return $prefix . str_pad((string) ((int) $s->fetchColumn() + 1), 4, '0', STR_PAD_LEFT);
 }
 
 function getSetting(PDO $pdo, string $key, string $default = ''): string
@@ -545,4 +587,24 @@ function statusBadge(string $status): string
     ];
     $color = $map[$status] ?? 'secondary';
     return '<span class="badge bg-' . $color . '">' . e($status) . '</span>';
+}
+
+/** Student passwords: exactly 5 digits (e.g. 48261), not a run like 12345 / 67890 / 54321, not one digit repeated. */
+const STUDENT_PASSWORD_RULE = 'Password-ku waa inuu ahaadaa 5 lambar oo keliya (tusaale 48261). Lambarro isku xiga (12345, 67890, 54321) ama isku mid ah (11111) lama oggola.';
+
+/** The problem with a student password, or null when it is acceptable. */
+function studentPasswordProblem(string $new, ?string $confirm = null): ?string
+{
+    if (!preg_match('/^\d{5}$/', $new)) return 'Password-ku waa inuu ahaadaa 5 lambar oo keliya (0-9), tusaale 48261.';
+    if (str_contains('01234567890123', $new) || str_contains('32109876543210', $new)) return 'Password-ka lambarradiisu yaanay isku xigin (sida 12345, 67890 ama 54321).';
+    if (count_chars($new, 3) === $new[0]) return 'Password-ku yaanu ahaan hal lambar oo soo noqnoqda (sida 11111).';
+    if ($confirm !== null && $new !== $confirm) return 'Password-ka iyo Ku-celinta Password-ka isku mid ma aha.';
+    return null;
+}
+
+/** A random acceptable 5-digit student password (for the office "Set Password" button). */
+function randomStudentPassword(): string
+{
+    do { $p = str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT); } while (studentPasswordProblem($p) !== null);
+    return $p;
 }

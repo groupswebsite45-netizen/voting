@@ -24,13 +24,13 @@ $GMAIL_ADDRESS      = '';
 $GMAIL_APP_PASSWORD = '';     // e.g. 'abcd efgh ijkl mnop'
 
 // ---------------------------------------------------------------------------
-// Normally nothing below needs to change. (Environment variables SJS_MAIL_*
-// override the values above, for servers that use them.)
+// Normally nothing below needs to change. (Environment variables MAIL_* or SJS_MAIL_*
+// override the values above, for servers such as Docker / Coolify.)
 // ---------------------------------------------------------------------------
-define('MAIL_HOST',      getenv('SJS_MAIL_HOST') ?: 'smtp.gmail.com');
-define('MAIL_PORT',      (int) (getenv('SJS_MAIL_PORT') ?: 465));
-define('MAIL_SECURE',    getenv('SJS_MAIL_SECURE') ?: 'ssl');   // ssl (465) | tls (587, STARTTLS) | none
-define('MAIL_USERNAME',  trim(getenv('SJS_MAIL_USER') ?: $GMAIL_ADDRESS));
-define('MAIL_PASSWORD',  str_replace(' ', '', getenv('SJS_MAIL_PASS') ?: $GMAIL_APP_PASSWORD));
+define('MAIL_HOST',      getenv('MAIL_HOST') ?: (getenv('SJS_MAIL_HOST') ?: 'smtp.gmail.com'));
+define('MAIL_PORT',      (int) (getenv('MAIL_PORT') ?: (getenv('SJS_MAIL_PORT') ?: 465)));
+define('MAIL_SECURE',    getenv('MAIL_SECURE') ?: (getenv('SJS_MAIL_SECURE') ?: 'ssl'));   // ssl (465) | tls (587, STARTTLS) | none
+define('MAIL_USERNAME',  trim(getenv('MAIL_USERNAME') ?: (getenv('SJS_MAIL_USER') ?: $GMAIL_ADDRESS)));
+define('MAIL_PASSWORD',  str_replace(' ', '', getenv('MAIL_PASSWORD') ?: (getenv('SJS_MAIL_PASS') ?: $GMAIL_APP_PASSWORD)));
 define('MAIL_FROM_NAME', 'SNU-GM Voting System');
 unset($GMAIL_ADDRESS, $GMAIL_APP_PASSWORD);

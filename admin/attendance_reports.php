@@ -2,9 +2,8 @@
 require_once __DIR__ . '/../config/config.php';
 requireAttendanceAccess();
 
-$classStream = getAllowedClassStream($pdo);
+$faculties = getAllowedFaculties($pdo);
 $batches = getAttendanceBatches($pdo);
-$semesters = getSemesters($pdo);
 $today = date('Y-m-d');
 
 $pageTitle = 'Attendance Reports';
@@ -27,23 +26,12 @@ require_once __DIR__ . '/../includes/layout_start.php';
                 <label class="form-label">Faculty</label>
                 <select id="rp_class" class="form-select">
                     <option value="">All Faculties</option>
-                    <?php foreach ($classStream['classes'] as $c): ?><option value="<?= $c['id'] ?>"><?= e($c['name']) ?></option><?php endforeach; ?>
+                    <?php foreach ($faculties as $c): ?><option value="<?= $c['id'] ?>"><?= e($c['name']) ?></option><?php endforeach; ?>
                 </select>
-            </div>
-            <div class="col-6 col-lg-2">
-                <label class="form-label">Department</label>
-                <select id="rp_stream" class="form-select"><option value="">All Departments</option></select>
             </div>
             <div class="col-6 col-lg-2">
                 <label class="form-label">Batch</label>
                 <select id="rp_batch" class="form-select"><option value="">All Batches</option></select>
-            </div>
-            <div class="col-6 col-lg-2">
-                <label class="form-label">Semester</label>
-                <select id="rp_semester" class="form-select">
-                    <option value="">All Semesters</option>
-                    <?php foreach ($semesters as $sm): ?><option value="<?= $sm['id'] ?>"><?= e($sm['name']) ?></option><?php endforeach; ?>
-                </select>
             </div>
             <div class="col-6 col-lg-2">
                 <label class="form-label">Status</label>
@@ -83,7 +71,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
         <div class="print-only print-meta"><strong>Attendance Report</strong> &mdash; <span id="pmInfo"></span></div>
         <div class="table-responsive">
             <table class="table table-bordered table-striped align-middle w-100 students-table" id="reportTable">
-                <thead><tr><th>No</th><th>Student</th><th>Faculty</th><th>Department</th><th>Batch</th><th>Semester</th><th>Date</th><th>Status</th></tr></thead>
+                <thead><tr><th>No</th><th>Student</th><th>Gender</th><th>Faculty</th><th>Batch</th><th>Date</th><th>Status</th></tr></thead>
                 <tbody></tbody>
             </table>
         </div>
@@ -110,14 +98,19 @@ $extraScripts = '<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspd
 <script>
 const SCHOOL_NAME = ' . json_encode($schoolName) . ';
 const SCHOOL_LOGO = ' . json_encode($schoolLogoUrl) . ';
-const CLASS_STREAMS = ' . json_encode($classStream['map']) . ';
+const LIMITED = ' . (getTakerBatchIds($pdo) ? 'true' : 'false') . ';   // taker limited to some batches
 const BATCHES = ' . json_encode($batches) . ';
 
 const fromEl = document.getElementById("rp_from"), toEl = document.getElementById("rp_to");
-const classSel = document.getElementById("rp_class"), streamSel = document.getElementById("rp_stream"), statusSel = document.getElementById("rp_status");
-SJS.bindClassStream(classSel, streamSel, CLASS_STREAMS, { pick: "All Departments", first: "All Departments" });
-const batchSel = document.getElementById("rp_batch"), semSel = document.getElementById("rp_semester");
-const refreshBatches = () => SJS.fillBatchSelect(batchSel, BATCHES, classSel.value, streamSel.value, { all: "All Batches", none: true });
+const classSel = document.getElementById("rp_class"), statusSel = document.getElementById("rp_status");
+const batchSel = document.getElementById("rp_batch");
+const escH = v => { const d = document.createElement("div"); d.textContent = v == null ? "" : v; return d.innerHTML; };
+// Batches of the chosen faculty only; nothing to pick until a faculty is chosen.
+const refreshBatches = () => {
+    batchSel.innerHTML = `<option value="">All Batches</option>` + (!classSel.value ? "" : BATCHES.filter(b => String(b.class_id) === classSel.value)
+        .map(b => `<option value="${b.id}">${escH(b.code)} - ${escH(b.name)}</option>`).join("") + (LIMITED ? "" : `<option value="-1">No batch</option>`));
+    batchSel.disabled = !classSel.value;
+};
 refreshBatches();
 
 let reportTable = null;
@@ -131,9 +124,7 @@ function filterParts() {
     return {
         range: fmtShort(fromEl.value) + (fromEl.value === toEl.value ? "" : " - " + fmtShort(toEl.value)),
         cls: optText(classSel) || "All Faculties",
-        stream: optText(streamSel) || "All Departments",
         batch: optText(batchSel) || "All Batches",
-        semester: optText(semSel) || "All Semesters",
         status: statusSel.value || "All",
     };
 }
@@ -148,7 +139,7 @@ function summarize() {
     document.getElementById("sumAbsent").textContent = absent;
     document.getElementById("sumPct").textContent = pct + "%";
     const f = filterParts();
-    document.getElementById("rp_info").textContent = "Date: " + f.range + "  |  Faculty: " + f.cls + "  |  Department: " + f.stream + "  |  Batch: " + f.batch + "  |  Semester: " + f.semester + "  |  Status: " + f.status + "  |  " + rows.length + " records";
+    document.getElementById("rp_info").textContent = "Date: " + f.range + "  |  Faculty: " + f.cls + "  |  Batch: " + f.batch + "  |  Status: " + f.status + "  |  " + rows.length + " records";
     return { present, absent, students, pct };
 }
 
@@ -161,10 +152,9 @@ function buildTable() {
         columns: [
             { data: null, orderable: false, searchable: false, render: (d, t, r, meta) => meta.row + meta.settings._iDisplayStart + 1 },
             { data: "student_name" },
+            { data: "gender", render: (g, t) => t === "display" ? (g === "Female" ? `<i class="bi bi-gender-female text-danger"></i> Female` : g === "Male" ? `<i class="bi bi-gender-male text-primary"></i> Male` : "-") : (g || "") },
             { data: "class_name" },
-            { data: "section_name" },
             { data: "batch_label" },
-            { data: "semester" },
             { data: "attendance_date", render: (d, t) => t === "display" ? fmtShort(d) : d },
             { data: "status", render: (d, t) => t === "display" ? `<span class="badge bg-${badgeFor(d)}">${d}</span>` : d },
         ],
@@ -174,7 +164,7 @@ function buildTable() {
 async function generate() {
     if (!fromEl.value || !toEl.value) { SJS.toast("Choose a From and To date.", "warning"); return; }
     if (fromEl.value > toEl.value) { SJS.toast("The From date must be before the To date.", "warning"); return; }
-    const q = new URLSearchParams({ action: "report", from: fromEl.value, to: toEl.value, class_id: classSel.value || 0, section_id: streamSel.value || 0, batch_id: batchSel.value || 0, semester_id: semSel.value || 0, status: statusSel.value });
+    const q = new URLSearchParams({ action: "report", from: fromEl.value, to: toEl.value, class_id: classSel.value || 0, batch_id: batchSel.value || 0, status: statusSel.value });
     const res = await fetch(SJS.baseUrl + "/api/attendance.php?" + q).then(r => r.json()).catch(() => null);
     if (!res || !res.success) { SJS.toast(res ? res.message : "Could not load the report.", "error"); return; }
     rows = res.data;
@@ -217,7 +207,7 @@ async function downloadPdf() {
             doc.setTextColor(20, 83, 45); doc.setFont("helvetica", "bold"); doc.setFontSize(15); doc.text(SCHOOL_NAME, x, 15);
             doc.setTextColor(60); doc.setFont("helvetica", "normal"); doc.setFontSize(11); doc.text("School Attendance Report", x, 21.5);
             doc.setFontSize(10); doc.setFont("helvetica", "bold");
-            doc.text("Faculty: " + f.cls + "   |   Department: " + f.stream, 14, 33); doc.text("Batch: " + f.batch + "   |   Semester: " + f.semester, 14, 39); doc.text("Date: " + f.range, 14, 45);
+            doc.text("Faculty: " + f.cls, 14, 33); doc.text("Batch: " + f.batch, 14, 39); doc.text("Date: " + f.range, 14, 45);
             doc.setFont("helvetica", "normal"); doc.setFontSize(9);
             doc.text("Status filter: " + f.status, W - 14, 33, { align: "right" });
             doc.text("Students: " + new Set(list.map(r => r.student_id)).size + "   Records: " + list.length, W - 14, 39, { align: "right" });
@@ -225,14 +215,14 @@ async function downloadPdf() {
             doc.setDrawColor(30, 126, 52); doc.setLineWidth(0.6); doc.line(14, 28, W - 14, 28);
         };
         doc.autoTable({
-            head: [["No", "Student Name", "Student ID", "Faculty", "Department", "Batch", "Semester", "Date", "Status"]],
-            body: list.map((r, i) => [i + 1, r.student_name, r.student_id, r.class_name, r.section_name, r.batch_label, r.semester, fmtShort(r.attendance_date), r.status]),
+            head: [["No", "Student Name", "Student ID", "Gender", "Faculty", "Batch", "Date", "Status"]],
+            body: list.map((r, i) => [i + 1, r.student_name, r.student_id, r.gender || "", r.class_name, r.batch_label, fmtShort(r.attendance_date), r.status]),
             startY: 49, margin: { top: 49, left: 14, right: 14, bottom: 16 },
             styles: { fontSize: 9, cellPadding: 2, overflow: "ellipsize", valign: "middle", lineColor: [200, 205, 202], lineWidth: 0.1, textColor: 30 },
             headStyles: { fillColor: [30, 126, 52], textColor: 255, fontStyle: "bold" },
             alternateRowStyles: { fillColor: [246, 250, 247] },
-            columnStyles: { 0: { cellWidth: 11 }, 1: { cellWidth: 46 }, 8: { cellWidth: 22, fontStyle: "bold" } },
-            didParseCell: d => { if (d.section === "body" && d.column.index === 8) { d.cell.styles.textColor = d.cell.raw === "Present" ? [22, 128, 60] : d.cell.raw === "Absent" ? [200, 40, 50] : [110, 110, 110]; } },
+            columnStyles: { 0: { cellWidth: 11 }, 1: { cellWidth: 56 }, 7: { cellWidth: 22, fontStyle: "bold" } },
+            didParseCell: d => { if (d.section === "body" && d.column.index === 7) { d.cell.styles.textColor = d.cell.raw === "Present" ? [22, 128, 60] : d.cell.raw === "Absent" ? [200, 40, 50] : [110, 110, 110]; } },
             didDrawPage: header,
         });
         const pages = doc.internal.getNumberOfPages();
@@ -253,14 +243,14 @@ async function exportExcel() {
     const btn = document.getElementById("btnExcel"); btn.disabled = true;
     try {
         const list = shown(), f = filterParts();
-        const head = ["Student ID", "Name", "Faculty", "Department", "Batch", "Semester", "Date", "Status"], n = head.length, HEAD_ROW = 5;
-        const data = list.map(r => [r.student_id, r.student_name, r.class_name, r.section_name, r.batch_label, r.semester, fmtShort(r.attendance_date), r.status]);
+        const head = ["Student ID", "Name", "Gender", "Faculty", "Batch", "Date", "Status"], n = head.length, HEAD_ROW = 5;
+        const data = list.map(r => [r.student_id, r.student_name, r.gender || "", r.class_name, r.batch_label, fmtShort(r.attendance_date), r.status]);
         const wb = new ExcelJS.Workbook(); wb.creator = SCHOOL_NAME;
         const ws = wb.addWorksheet("Attendance Report", { views: [{ state: "frozen", ySplit: HEAD_ROW }], pageSetup: { orientation: "landscape", paperSize: 9, fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
         [1, 2, 3, 4].forEach(i => ws.mergeCells(i, 1, i, n));
         ws.getCell(1, 1).value = SCHOOL_NAME; ws.getCell(1, 1).font = { bold: true, size: 16, color: { argb: "FF14532D" } };
         ws.getCell(2, 1).value = "Attendance Report"; ws.getCell(2, 1).font = { bold: true, size: 12 };
-        ws.getCell(3, 1).value = "Date: " + f.range + "    |    Faculty: " + f.cls + "    |    Department: " + f.stream + "    |    Batch: " + f.batch + "    |    Semester: " + f.semester + "    |    Status: " + f.status; ws.getCell(3, 1).font = { bold: true, size: 11, color: { argb: "FF1E7E34" } };
+        ws.getCell(3, 1).value = "Date: " + f.range + "    |    Faculty: " + f.cls + "    |    Batch: " + f.batch + "    |    Status: " + f.status; ws.getCell(3, 1).font = { bold: true, size: 11, color: { argb: "FF1E7E34" } };
         ws.getCell(4, 1).value = summaryLine(list); ws.getCell(4, 1).font = { size: 10, color: { argb: "FF555555" } };
         const hr = ws.getRow(HEAD_ROW); hr.values = head; hr.height = 22;
         const thin = c => ({ style: "thin", color: { argb: c } });
@@ -282,9 +272,9 @@ async function exportExcel() {
 }
 
 document.getElementById("btnGenerate").addEventListener("click", generate);
-[fromEl, toEl, batchSel, semSel, statusSel].forEach(el => el.addEventListener("change", generate));
-[classSel, streamSel].forEach(el => el.addEventListener("change", () => { refreshBatches(); generate(); }));
-window.addEventListener("beforeprint", () => { const f = filterParts(); document.getElementById("pmInfo").textContent = "Date: " + f.range + " | Faculty: " + f.cls + " | Department: " + f.stream + " | Batch: " + f.batch + " | Semester: " + f.semester + " | Status: " + f.status; });
+[fromEl, toEl, batchSel, statusSel].forEach(el => el.addEventListener("change", generate));
+classSel.addEventListener("change", () => { refreshBatches(); generate(); });
+window.addEventListener("beforeprint", () => { const f = filterParts(); document.getElementById("pmInfo").textContent = "Date: " + f.range + " | Faculty: " + f.cls + " | Batch: " + f.batch + " | Status: " + f.status; });
 generate();
 </script>';
 require_once __DIR__ . '/../includes/layout_end.php';

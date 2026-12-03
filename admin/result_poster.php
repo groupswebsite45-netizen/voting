@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../config/config.php';
-requireRole('admin');
+requireStaff(); // Social Affairs Officer and Chairperson
 
 $elections = $pdo->query('SELECT id, election_id, election_name, status FROM elections ORDER BY created_at DESC, id DESC')->fetchAll();
 $electionPk = (int) ($_GET['election_id'] ?? 0);
@@ -26,7 +26,7 @@ if ($election) {
 
     $stmt = $pdo->prepare(
         "SELECT p.id AS pid, p.name AS position_name, p.priority, st.student_id AS student_code, cd.candidate_name, cd.photo, cd.candidate_profile, cd.gender,
-                cl.name AS class_name, cl.code AS class_code, sec.name AS stream,
+                cl.name AS class_name, cl.code AS class_code, COALESCE(b.name, '') AS stream,
                 (SELECT COUNT(*) FROM votes v WHERE v.candidate_id = cd.id) AS votes,
                 (SELECT COUNT(*) FROM votes v WHERE v.election_id = cd.election_id AND v.position_id = cd.position_id) AS total
          FROM candidates cd
@@ -34,7 +34,7 @@ if ($election) {
          JOIN positions p ON p.id = cd.position_id
          JOIN students st ON st.id = cd.student_id
          JOIN classes cl ON cl.id = cd.class_id
-         JOIN sections sec ON sec.id = cd.section_id
+         LEFT JOIN batches b ON b.id = st.batch_id
          WHERE cd.election_id = ? AND cd.status = 'Active'
          ORDER BY p.priority, p.name, votes DESC, cd.candidate_name"
     );
@@ -122,7 +122,7 @@ require __DIR__ . '/../includes/results_nav.php';
             </div>
             <div class="pz-elected">ELECTED</div>
             <div class="pz-name"><span><?= e($w['candidate_name']) ?></span></div>
-            <div class="pz-meta"><?= e($w['class_name']) ?> · <?= e($w['student_code']) ?></div>
+            <div class="pz-meta"><?= e($w['class_code'] ?: $w['class_name']) ?> · <?= e($w['student_code']) ?></div>
             <div class="pz-score">
                 <div class="pz-votes"><b><?= (int) $w['votes'] ?></b><small>votes</small></div>
                 <div class="pz-pct"><b><?= e(number_format($w['pct'], 1)) ?>%</b><small>of valid votes</small></div>

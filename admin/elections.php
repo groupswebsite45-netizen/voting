@@ -26,9 +26,36 @@ require_once __DIR__ . '/../includes/layout_start.php';
     <div class="card-body">
         <div class="table-responsive">
             <table class="table table-hover align-middle w-100 elections-table" id="electionsTable">
-                <thead><tr><th>No</th><th>Election ID</th><th>Election Name</th><th>Academic Year</th><th>Start Date</th><th>End Date</th><th>Status</th><th>Total Candidates</th><th>Total Votes</th><th class="no-print">Action</th></tr></thead>
+                <thead><tr><th>No</th><th>Election ID</th><th>Election Name</th><th>Academic Year</th><th>Starts</th><th>Ends</th><th>Status</th><th>Total Candidates</th><th>Total Votes</th><th class="no-print">Action</th></tr></thead>
                 <tbody></tbody>
             </table>
+        </div>
+    </div>
+</div>
+
+<!-- Extend Time -->
+<div class="modal fade" id="extendModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header"><h5 class="modal-title"><i class="bi bi-stopwatch"></i> Extend Voting Time</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+            <div class="modal-body">
+                <div id="extendAlert"></div>
+                <p class="mb-1 fw-semibold" id="x_name"></p>
+                <p class="small text-muted mb-3">Closes now: <strong id="x_end"></strong></p>
+                <div class="d-flex flex-wrap gap-2 mb-3">
+                    <button type="button" class="btn btn-outline-primary" onclick="extendBy(15)">+15 min</button>
+                    <button type="button" class="btn btn-outline-primary" onclick="extendBy(30)">+30 min</button>
+                    <button type="button" class="btn btn-outline-primary" onclick="extendBy(60)">+1 hour</button>
+                    <button type="button" class="btn btn-outline-primary" onclick="extendBy(120)">+2 hours</button>
+                </div>
+                <div class="fw-semibold small mb-1">Or choose the new end</div>
+                <div class="row g-2">
+                    <div class="col-7"><input type="date" id="x_date" class="form-control" min="<?= e($today) ?>" max="<?= e($maxDate) ?>"></div>
+                    <div class="col-5"><input type="time" id="x_time" class="form-control"></div>
+                </div>
+                <div class="form-text">If voting already closed, it opens again until the new time. Every change is written to the activity log.</div>
+            </div>
+            <div class="modal-footer"><button type="button" class="btn btn-primary" onclick="extendTo()"><i class="bi bi-check2"></i> Set New End</button><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button></div>
         </div>
     </div>
 </div>
@@ -52,9 +79,12 @@ require_once __DIR__ . '/../includes/layout_start.php';
                     <div class="mb-3"><label class="form-label">Election Name</label><input type="text" name="election_name" id="e_name" class="form-control" maxlength="150" required placeholder="Student Council Election 2026"></div>
                     <div class="mb-3"><label class="form-label">Election Description</label><textarea name="description" id="e_desc" class="form-control" rows="2" placeholder="Annual student leadership election for academic year 2026-2027."></textarea></div>
                     <div class="row g-2">
-                        <div class="col-6 mb-3"><label class="form-label">Start Date</label><input type="date" name="start_date" id="e_start" class="form-control" required min="<?= e($today) ?>" max="<?= e($maxDate) ?>" oninput="dateChanged()"></div>
-                        <div class="col-6 mb-3"><label class="form-label">End Date</label><input type="date" name="end_date" id="e_end" class="form-control" required min="<?= e(date('Y-m-d', strtotime($today . ' +1 day'))) ?>" max="<?= e($maxDate) ?>" oninput="dateChanged()"></div>
+                        <div class="col-7 mb-3"><label class="form-label">Start Date</label><input type="date" name="start_date" id="e_start" class="form-control" required min="<?= e($today) ?>" max="<?= e($maxDate) ?>" oninput="startChanged()"></div>
+                        <div class="col-5 mb-3"><label class="form-label">Start Time</label><input type="time" name="start_time" id="e_stime" class="form-control" required value="08:00" oninput="dateChanged()"></div>
+                        <div class="col-7 mb-3"><label class="form-label">End Date</label><input type="date" name="end_date" id="e_end" class="form-control" required min="<?= e($today) ?>" max="<?= e($maxDate) ?>" oninput="dateChanged()"></div>
+                        <div class="col-5 mb-3"><label class="form-label">End Time</label><input type="time" name="end_time" id="e_etime" class="form-control" required value="16:00" oninput="dateChanged()"></div>
                     </div>
+                    <div class="small text-muted mb-2" id="windowInfo"></div>
                     <div class="row g-2">
                         <div class="col-6 mb-2"><label class="form-label">Academic Year</label><input type="text" id="e_year" class="form-control" readonly placeholder="Auto from start date"></div>
                         <div class="col-6 mb-2"><label class="form-label">Status</label><input type="text" id="e_status" class="form-control" readonly value="Draft"></div>
@@ -67,7 +97,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
                         <div id="e_positions"></div>
                     </div>
                     <div class="text-danger small mb-1" id="dateHint"></div>
-                    <div class="text-muted small mb-2"><i class="bi bi-calendar-check"></i> Dates must be from today until <strong><?= e(date('d F Y', strtotime($maxDate))) ?></strong>, and the end date must be after the start date.</div>
+                    <div class="text-muted small mb-2"><i class="bi bi-calendar-check"></i> From now until <strong><?= e(date('d F Y', strtotime($maxDate))) ?></strong>. A one-day election uses the same date with a later end time. Times are Somalia time.</div>
                     <p class="text-muted small mb-0">New elections start as <strong>Draft</strong>. Use <strong>Edit</strong> to assign positions and activate it.</p>
                 </div>
                 <div class="modal-footer">
@@ -99,30 +129,71 @@ const TODAY = ' . json_encode($today) . ';
 const MAX_DATE = ' . json_encode($maxDate) . ';
 let origStart = null, origEnd = null;
 const addDays = (iso, n) => { const d = new Date(iso + "T00:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
-const MSG_PAST = "Past dates are not allowed. Please select a future date.";
+const MSG_PAST = "Past dates and times are not allowed. Please choose a time from now on.";
 const MSG_FAR = "Election dates cannot be scheduled too far in the future.";
-const MSG_END = "End date must be after the start date.";
+const MSG_END = "The end (date and time) must be after the start.";
+// Server clock (Somalia time) at page load, so the check does not depend on the computer clock.
+const SERVER_NOW = ' . json_encode(date('Y-m-d\TH:i')) . ', LOADED = Date.now();
+const nowStr = () => { const d = new Date(new Date(SERVER_NOW + ":00Z").getTime() + (Date.now() - LOADED)); return d.toISOString().slice(0, 16); };
+const at = (d, t) => d && t ? d + "T" + t.slice(0, 5) : "";
+const hhmm = t => (t || "").slice(0, 5);
 
 function dateError() {
+    const s = document.getElementById("e_start").value, e = document.getElementById("e_end").value;
+    const sa = at(s, document.getElementById("e_stime").value), ea = at(e, document.getElementById("e_etime").value), now = nowStr();
+    if (sa && sa < now && sa !== origStart) return MSG_PAST;
+    if (ea && ea < now && ea !== origEnd) return MSG_PAST;
+    if ((s && s > MAX_DATE) || (e && e > MAX_DATE)) return MSG_FAR;
+    if (sa && ea && ea <= sa) return MSG_END;
+    return "";
+}
+
+// A new start date moves an empty or earlier end date to the same day (one-day election).
+function startChanged() {
     const s = document.getElementById("e_start"), e = document.getElementById("e_end");
-    let msg = "";
-    if (s.value && ((s.value < TODAY && s.value !== origStart))) msg = MSG_PAST;
-    else if (e.value && (e.value < TODAY && e.value !== origEnd)) msg = MSG_PAST;
-    else if ((s.value && s.value > MAX_DATE) || (e.value && e.value > MAX_DATE)) msg = MSG_FAR;
-    else if (s.value && e.value && e.value <= s.value) msg = MSG_END;
-    return msg;
+    if (s.value && (!e.value || e.value < s.value)) e.value = s.value;
+    dateChanged();
 }
 
 function dateChanged() {
     const s = document.getElementById("e_start"), e = document.getElementById("e_end");
-    // Picker limits: start from today (or its saved value when editing a running election), end at least one day after the start.
-    s.min = origStart && origStart < TODAY ? origStart : TODAY; s.max = MAX_DATE;
-    e.min = s.value ? addDays(s.value, 1) : addDays(TODAY, 1); e.max = MAX_DATE;
+    s.min = origStart && origStart.slice(0, 10) < TODAY ? origStart.slice(0, 10) : TODAY; s.max = MAX_DATE;
+    e.min = s.value || TODAY; e.max = MAX_DATE;
     updateYear();
     const msg = dateError();
-    s.setCustomValidity(""); e.setCustomValidity("");
-    if (msg) { (msg === MSG_END ? e : (s.value && (s.value < TODAY && s.value !== origStart || s.value > MAX_DATE) ? s : e)).setCustomValidity(msg); }
+    document.getElementById("e_etime").setCustomValidity(msg === MSG_END ? msg : "");
+    s.setCustomValidity(msg && msg !== MSG_END ? msg : "");
     document.getElementById("dateHint").textContent = msg;
+    const st = document.getElementById("e_stime").value, et = document.getElementById("e_etime").value;
+    document.getElementById("windowInfo").innerHTML = s.value && e.value && st && et && !msg
+        ? `<i class="bi bi-clock"></i> Voting is open ${s.value === e.value ? "on <strong>" + fmtDate(s.value) + "</strong> from <strong>" + st + "</strong> to <strong>" + et + "</strong> (one day)" : "from <strong>" + fmtDate(s.value) + " " + st + "</strong> to <strong>" + fmtDate(e.value) + " " + et + "</strong>"}.` : "";
+}
+
+// ---- Extend Time ----
+let extendId = null;
+function openExtend(id) {
+    const r = rowById(id); extendId = id;
+    document.getElementById("extendAlert").innerHTML = "";
+    document.getElementById("x_name").textContent = r.election_name;
+    document.getElementById("x_end").textContent = fmtDate(r.end_date) + " " + hhmm(r.end_time) + (r.status === "Closed" ? " (closed)" : "");
+    document.getElementById("x_date").value = r.end_date > TODAY ? r.end_date : TODAY;
+    document.getElementById("x_time").value = "";
+    bootstrap.Modal.getOrCreateInstance(document.getElementById("extendModal")).show();
+}
+async function sendExtend(fields) {
+    const fd = new FormData(); fd.append("action", "extend"); fd.append("id", extendId);
+    Object.entries(fields).forEach(([k, v]) => fd.append(k, v));
+    const res = await SJS.api(SJS.baseUrl + "/api/elections.php", { method: "POST", body: fd });
+    if (!res.success) { document.getElementById("extendAlert").innerHTML = `<div class="alert alert-danger py-2">${esc(res.message)}</div>`; return; }
+    bootstrap.Modal.getInstance(document.getElementById("extendModal")).hide();
+    SJS.toast(res.message, "success");
+    electionsTable.ajax.reload(null, false);
+}
+const extendBy = m => sendExtend({ minutes: m });
+function extendTo() {
+    const d = document.getElementById("x_date").value, t = document.getElementById("x_time").value;
+    if (!d || !t) { document.getElementById("extendAlert").innerHTML = `<div class="alert alert-warning py-2">Choose the new end date and time, or use a + button.</div>`; return; }
+    sendExtend({ end_date: d, end_time: t });
 }
 
 function renderStatusActions(r) {
@@ -163,6 +234,8 @@ function resetElectionForm() {
     document.getElementById("e_election_id").value = "";
     document.getElementById("e_status").value = "Draft";
     document.getElementById("e_year").value = "";
+    document.getElementById("e_stime").value = "08:00";
+    document.getElementById("e_etime").value = "16:00";
     origStart = origEnd = null;
     dateChanged();
     document.getElementById("electionModalTitle").textContent = "Create Election";
@@ -179,8 +252,10 @@ function editElection(id) {
     document.getElementById("e_desc").value = r.description || "";
     document.getElementById("e_start").value = r.start_date;
     document.getElementById("e_end").value = r.end_date;
+    document.getElementById("e_stime").value = hhmm(r.start_time);
+    document.getElementById("e_etime").value = hhmm(r.end_time);
     document.getElementById("e_status").value = r.status;
-    origStart = r.start_date; origEnd = r.end_date;
+    origStart = at(r.start_date, r.start_time); origEnd = at(r.end_date, r.end_time);
     dateChanged();
     document.getElementById("editExtras").classList.remove("d-none");
     renderStatusActions(r);
@@ -208,8 +283,8 @@ $(function () {
             { data: "election_id", render: d => `<span class="badge text-bg-light border">${esc(d)}</span>` },
             { data: "election_name", render: (d, t) => t === "display" ? `<span class="name-cell" title="${esc(d).replace(/"/g, "&quot;")}">${esc(d)}</span>` : d },
             { data: "academic_year" },
-            { data: "start_date", render: (d, t) => t === "display" ? fmtDate(d) : d },
-            { data: "end_date", render: (d, t) => t === "display" ? fmtDate(d) : d },
+            { data: "start_date", render: (d, t, r) => t === "display" ? fmtDate(d) + `<br><small class="text-muted"><i class="bi bi-clock"></i> ${hhmm(r.start_time)}</small>` : d + " " + r.start_time },
+            { data: "end_date", render: (d, t, r) => t === "display" ? fmtDate(d) + `<br><small class="text-muted"><i class="bi bi-clock"></i> ${hhmm(r.end_time)}</small>` : d + " " + r.end_time },
             { data: "status", render: s => `<span class="badge bg-${statusColor[s] || "secondary"}">${s}</span>` },
             { data: "candidate_count" },
             { data: "vote_count" },
@@ -217,6 +292,7 @@ $(function () {
                 (["Scheduled", "Active"].includes(row.status)
                     ? `<button class="btn btn-sm btn-warning" onclick="changeStatus(${row.id}, &quot;Closed&quot;)"><i class="bi bi-lock"></i> Close</button> `
                     : (["Draft", "Closed", "Cancelled"].includes(row.status) ? `<button class="btn btn-sm btn-success" onclick="changeStatus(${row.id}, &quot;Active&quot;)"><i class="bi bi-play-circle"></i> Activate</button> ` : "")) +
+                (["Scheduled", "Active", "Closed"].includes(row.status) ? `<button class="btn btn-sm btn-outline-success" onclick="openExtend(${row.id})" title="Extend voting time"><i class="bi bi-stopwatch"></i> Extend</button> ` : "") +
                 `<button class="btn btn-sm btn-outline-primary" onclick="editElection(${row.id})"><i class="bi bi-pencil-square"></i> Edit</button> ` +
                 `<button class="btn btn-sm btn-outline-danger" onclick="deleteElection(${row.id})"><i class="bi bi-trash"></i> Delete</button>`
             },

@@ -97,6 +97,18 @@ body {
 .lp-input-group input.form-control.is-invalid { border-color: #dc3545; }
 .lp-input-group input.form-control.is-valid { border-color: var(--lp-secondary); }
 
+/* Digit boxes (6-digit code, 5-digit student password): big, centred, spaced, no icon. */
+.lp-input-group input.form-control.code-box {
+    height: 56px; padding: 0 44px; text-align: center;
+    font-size: 1.6rem; font-weight: 700; letter-spacing: .55em; text-indent: .55em; color: #24422f;
+}
+.lp-input-group input.form-control.code-box::placeholder { color: #9aa79f; letter-spacing: .55em; opacity: 1; }
+.lp-input-group input.form-control.code-box.mismatch { border-color: #dc3545; box-shadow: 0 0 0 .2rem rgba(220,53,69,.12); }
+.lp-input-group input::-ms-reveal, .lp-input-group input::-ms-clear { display: none; }
+.code-hint { font-size: .8rem; min-height: 1.2em; margin-top: .35rem; text-align: center; color: #6b7c72; }
+.code-hint.bad { color: #dc3545; }
+.code-hint.good { color: #0B8F4D; }
+
 .lp-toggle-password {
     position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
     border: none; background: transparent; color: #8aa093; padding: .4rem .6rem; border-radius: 8px;

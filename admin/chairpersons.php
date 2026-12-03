@@ -29,7 +29,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
     <div class="card-body">
         <div class="table-responsive">
             <table class="table table-hover align-middle w-100" id="chairTable">
-                <thead><tr><th>#</th><th>Photo</th><th>Code</th><th>Student ID</th><th>Name</th><th>Faculty / Department</th><th>Batch</th><th>Semester</th><th>Status</th><th class="no-print">Action</th></tr></thead>
+                <thead><tr><th>#</th><th>Code</th><th>Student ID</th><th>Name</th><th>Faculty</th><th>Telephone</th><th>Batch</th><th>Status</th><th class="no-print">Action</th></tr></thead>
                 <tbody></tbody>
             </table>
         </div>
@@ -49,11 +49,9 @@ require_once __DIR__ . '/../includes/layout_start.php';
             <div class="form-text mb-3">Type the Student ID (or Voter ID) and press Find or Enter.</div>
             <div id="ch_card" class="d-none border rounded-3 p-3 mb-3 bg-light">
                 <div class="d-flex gap-3 align-items-center">
-                    <img id="ch_photo" src="" alt="" class="rounded-circle border" style="width:64px;height:64px;object-fit:cover;">
                     <div>
                         <div class="fw-bold fs-5" id="ch_name"></div>
-                        <div class="small"><span class="text-muted">Faculty:</span> <strong id="ch_faculty"></strong> &middot; <span class="text-muted">Department:</span> <strong id="ch_department"></strong></div>
-                        <div class="small"><span class="text-muted">Batch:</span> <strong id="ch_batch"></strong> &middot; <span class="text-muted">Semester:</span> <strong id="ch_semester"></strong></div>
+                        <div class="small"><span class="text-muted">Faculty:</span> <strong id="ch_faculty"></strong> &middot; <span class="text-muted">Batch:</span> <strong id="ch_batch"></strong></div>
                         <div class="small text-muted">Student ID <span id="ch_sid" class="font-monospace"></span> &middot; Voter ID <span id="ch_vid" class="font-monospace"></span></div>
                         <div class="small text-muted"><i class="bi bi-phone"></i> <span id="ch_phone"></span></div>
                     </div>
@@ -70,14 +68,13 @@ $extraScripts = '<script>
 const API = SJS.baseUrl + "/api/chairpersons.php";
 const esc = v => { const d = document.createElement("div"); d.textContent = v == null ? "" : v; return d.innerHTML; };
 const modal = () => bootstrap.Modal.getOrCreateInstance(document.getElementById("chairModal"));
-const avatar = r => r.photo ? SJS.baseUrl + "/uploads/students/" + r.photo : (r.gender === "Female" ? SJS.baseUrl + "/img/Female_profile.png" : SJS.baseUrl + "/img/male_profile.jpg");
+const avatar = r => r.gender === "Female" ? SJS.baseUrl + "/img/Female_profile.png" : SJS.baseUrl + "/img/male_profile.jpg";
 let table;
 
 function showStudent(s) {
     document.getElementById("ch_card").classList.toggle("d-none", !s);
     if (!s) return;
-    document.getElementById("ch_photo").src = s.photo;
-    [["ch_name", s.name], ["ch_faculty", s.faculty], ["ch_department", s.department], ["ch_batch", s.batch], ["ch_semester", s.semester], ["ch_sid", s.student_id], ["ch_vid", s.voter_id], ["ch_phone", s.phone]]
+    [["ch_name", s.name], ["ch_faculty", s.faculty], ["ch_batch", s.batch], ["ch_sid", s.student_id], ["ch_vid", s.voter_id], ["ch_phone", s.phone]]
         .forEach(([id, v]) => document.getElementById(id).textContent = v);
 }
 async function lookup() {
@@ -117,13 +114,12 @@ $(function () {
         order: [], responsive: false,
         columns: [
             { data: null, orderable: false, searchable: false, render: (d, t, r, m) => m.row + m.settings._iDisplayStart + 1 },
-            { data: "photo", orderable: false, searchable: false, render: (d, t, r) => `<img src="${avatar(r)}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;">` },
             { data: "chair_code", render: d => `<span class="badge text-bg-light border font-monospace">${esc(d)}</span>` },
             { data: "student_id", render: d => `<code>${esc(d)}</code>` },
-            { data: "student_name", render: (d, t, r) => `<strong>${esc(d)}</strong><div class="small text-muted">${r.phone ? `<i class="bi bi-phone"></i> ${SJS.fmtPhone(r.phone)}` : "No phone"}</div>` },
-            { data: "faculty", render: (d, t, r) => `${esc(d)}<div class="small text-muted">${esc(r.department)}</div>` },
+            { data: "student_name", render: d => `<strong>${esc(d)}</strong>` },
+            { data: "faculty", render: d => esc(d) },
+            { data: "phone", render: d => d ? SJS.fmtPhone(d) : `<span class="text-warning small">No phone</span>` },
             { data: "batch_label", render: d => esc(d) },
-            { data: "semester", render: d => esc(d) },
             { data: "status", render: (s, t, r) => `<span class="badge bg-${s === "Active" ? "success" : "secondary"}">${s}</span>` + (r.student_status !== "Active" ? ` <span class="badge bg-danger">Student inactive</span>` : "") },
             { data: null, orderable: false, className: "no-print text-nowrap", render: (d, t, r) =>
                 `<button class="btn btn-sm btn-outline-secondary" onclick="act(\'toggle\', ${r.id})" title="${r.status === "Active" ? "Deactivate" : "Activate"}"><i class="bi bi-toggle-${r.status === "Active" ? "on" : "off"}"></i></button> ` +

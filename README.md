@@ -69,10 +69,13 @@ New lecturers get: password = last 4 digits of their phone number.
 
 1. Put the folder in `C:\xampp\htdocs\SNUGM` and start Apache + MySQL in XAMPP.
 2. Create the database: import `database/schema.sql` in phpMyAdmin (it creates `snugm_voting`).
-3. Optional sample data: `C:\xampp\php\php.exe database\seed_somali_sample.php` (logins in `database/SAMPLE_LOGINS.md`).
+3. Add the data in this order: Organization -> Faculties, then Batches, then Students (Student ID, Name, Gender, Faculty, Telephone, Batch).
 4. Email (optional, not used for codes any more): copy `config/mail.example.php` to `config/mail.php`
    and fill in the Gmail address and Google App Password. `config/mail.php` is ignored by git, so secrets never reach GitHub.
 5. SMS (Sign Up / Forgot Password codes go by SMS to the student's Hormuud 61/77 number): copy `config/sms.example.php`
-   to `config/sms.php`. It starts in **test mode** (codes appear in Settings -> SMS Test Outbox); set `SMS_MODE` to `'gateway'`
-   and fill in the gateway URL/token when you have an SMS provider. `config/sms.php` is ignored by git.
+   to `config/sms.php`. It starts in **test mode** (codes appear in Settings -> SMS Test Outbox).
+   For real SMS with the **Hormuud SMS API** (https://business.hormuud.com/): copy the API username and
+   "API PASSWORD" from your profile there, register a Sender ID and wait for approval, put the three values in
+   `config/sms.php` and set `SMS_MODE` to `'hormuud'`. Then use Settings -> "Send Test SMS".
+   `config/sms.php` is ignored by git, so the API password never reaches GitHub.
 6. Open http://localhost/SNUGM/

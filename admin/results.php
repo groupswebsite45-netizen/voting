@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../config/config.php';
-requireRole('admin'); // voting results: Social Affairs Officer only
+requireStaff(); // voting results: Social Affairs Officer and Chairperson
 
 $elections = $pdo->query('SELECT id, election_name, status, start_date, end_date FROM elections ORDER BY created_at DESC, id DESC')->fetchAll();
 $electionId = (int) ($_GET['election_id'] ?? 0);
@@ -25,13 +25,13 @@ if ($electionId) {
 
     $stmt = $pdo->prepare(
         "SELECT cd.id, cd.candidate_id, cd.candidate_name, cd.photo, cd.candidate_profile, cd.gender, cd.position_id, cd.status,
-                st.student_id AS student_code, c.name AS class_name, c.code AS class_code, sec.name AS section_name,
+                st.student_id AS student_code, c.name AS class_name, c.code AS class_code, COALESCE(b.code, '') AS section_name,
                 pos.name AS position_name, pos.priority,
                 (SELECT COUNT(*) FROM votes v WHERE v.candidate_id = cd.id) AS votes,
                 (SELECT COUNT(*) FROM votes v WHERE v.election_id = cd.election_id AND v.position_id = cd.position_id) AS position_total_votes
          FROM candidates cd
          JOIN students st ON st.id = cd.student_id
-         JOIN classes c ON c.id = cd.class_id JOIN sections sec ON sec.id = cd.section_id
+         JOIN classes c ON c.id = cd.class_id LEFT JOIN batches b ON b.id = st.batch_id
          JOIN positions pos ON pos.id = cd.position_id
          WHERE cd.election_id = ?
          ORDER BY pos.priority, pos.name, votes DESC, cd.candidate_name"
@@ -66,7 +66,7 @@ $medal = [1 => '#f2b52c', 2 => '#9aa5b1', 3 => '#cd7f32', 4 => '#4a6fa5'];
 $statusColor = ['Active' => 'success', 'Scheduled' => 'warning', 'Draft' => 'secondary', 'Closed' => 'danger', 'Cancelled' => 'dark'];
 
 $pageTitle = 'Live Results';
-$activeMenu = 'vote';
+$activeMenu = 'live_results';
 require_once __DIR__ . '/../includes/layout_start.php';
 
 $navElectionId = $electionId;

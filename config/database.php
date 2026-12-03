@@ -1,15 +1,18 @@
 <?php
 /**
- * Database connection (PDO). Adjust these for your environment.
+ * Database connection (PDO).
+ * On the server (Docker / Coolify) the values come from the environment variables
+ * DB_HOST, DB_PORT, DB_NAME, DB_USER, DB_PASS. Without them the local XAMPP defaults are used.
  */
 
-$dbHost = 'localhost';
-$dbName = getenv('SJS_DB') ?: 'snugm_voting';
-$dbUser = 'root';
-$dbPass = '';
+$dbHost = getenv('DB_HOST') ?: 'localhost';
+$dbPort = getenv('DB_PORT') ?: '3306';
+$dbName = getenv('DB_NAME') ?: (getenv('SJS_DB') ?: 'snugm_voting');
+$dbUser = getenv('DB_USER') ?: 'root';
+$dbPass = getenv('DB_PASS') !== false ? (string) getenv('DB_PASS') : '';
 $dbCharset = 'utf8mb4';
 
-$dsn = "mysql:host={$dbHost};dbname={$dbName};charset={$dbCharset}";
+$dsn = "mysql:host={$dbHost};port={$dbPort};dbname={$dbName};charset={$dbCharset}";
 
 $pdoOptions = [
     PDO::ATTR_ERRMODE            => PDO::ERRMODE_EXCEPTION,

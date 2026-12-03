@@ -5,7 +5,7 @@ requireStaff(); // Social Affairs Officer + Chairperson share this dashboard
 $totalStudents   = (int) $pdo->query('SELECT COUNT(*) FROM students')->fetchColumn();
 $totalVoters     = (int) $pdo->query("SELECT COUNT(*) FROM students WHERE status='Active'")->fetchColumn();
 $totalClasses    = (int) $pdo->query("SELECT COUNT(*) FROM classes WHERE status='Active'")->fetchColumn();
-$totalStreams    = (int) $pdo->query('SELECT COUNT(*) FROM class_sections cs JOIN classes c ON c.id = cs.class_id JOIN sections s ON s.id = cs.section_id WHERE c.status = "Active" AND s.status = "Active"')->fetchColumn();
+$totalStreams    = (int) $pdo->query("SELECT COUNT(*) FROM batches WHERE status = 'Active'")->fetchColumn();
 $presentToday    = (int) $pdo->query("SELECT COUNT(*) FROM attendance WHERE attendance_date=CURDATE() AND status='Present'")->fetchColumn();
 $absentToday     = (int) $pdo->query("SELECT COUNT(*) FROM attendance WHERE attendance_date=CURDATE() AND status='Absent'")->fetchColumn();
 $totalMarkedToday = (int) $pdo->query("SELECT COUNT(*) FROM attendance WHERE attendance_date=CURDATE()")->fetchColumn();
@@ -25,7 +25,7 @@ if ($election) {
     $votingPercentage = $totalVoters > 0 ? round($votedStudents / $totalVoters * 100, 1) : 0;
 }
 
-// Voters by Faculty — one bar per Faculty, never split by Department.
+// Voters by Faculty — one bar per Faculty, never split by batch.
 // Bars are labelled with the short faculty code (e.g. FCIT); the full name shows in the tooltip.
 $byForm = $pdo->query("SELECT c.code, c.name, COUNT(*) c_count FROM students s JOIN classes c ON c.id=s.class_id WHERE s.status='Active' GROUP BY c.id, c.code, c.name ORDER BY c.code")->fetchAll();
 
@@ -38,7 +38,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
     <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-icon"><i class="bi bi-people"></i></div><div><div class="stat-label">Total Students</div><div class="stat-value"><?= $totalStudents ?></div></div></div></div>
     <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-icon"><i class="bi bi-person-check"></i></div><div><div class="stat-label">Total Voters</div><div class="stat-value"><?= $totalVoters ?></div></div></div></div>
     <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-icon"><i class="bi bi-building"></i></div><div><div class="stat-label">Total Faculties</div><div class="stat-value"><?= $totalClasses ?></div></div></div></div>
-    <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-icon"><i class="bi bi-diagram-3"></i></div><div><div class="stat-label">Total Departments</div><div class="stat-value"><?= $totalStreams ?></div></div></div></div>
+    <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-icon"><i class="bi bi-diagram-3"></i></div><div><div class="stat-label">Total Batches</div><div class="stat-value"><?= $totalStreams ?></div></div></div></div>
     <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-icon"><i class="bi bi-check-circle"></i></div><div><div class="stat-label">Present Students</div><div class="stat-value"><?= $presentToday ?></div></div></div></div>
     <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-icon"><i class="bi bi-x-circle"></i></div><div><div class="stat-label">Absent Students</div><div class="stat-value"><?= $absentToday ?></div></div></div></div>
     <div class="col-6 col-md-3"><div class="stat-card"><div class="stat-icon"><i class="bi bi-percent"></i></div><div><div class="stat-label">Voting Percentage</div><div class="stat-value"><?= $votingPercentage ?>%</div></div></div></div>
@@ -51,9 +51,9 @@ require_once __DIR__ . '/../includes/layout_start.php';
         <div>
             <span class="fw-semibold"><?= e($election['election_name']) ?></span>
             <?= statusBadge($election['status']) ?>
-            <span class="text-muted small ms-2"><?= e(formatDate($election['start_date'])) ?> &rarr; <?= e(formatDate($election['end_date'])) ?></span>
+            <span class="text-muted small ms-2"><i class="bi bi-clock"></i> <?= e(formatElectionWindow($election)) ?></span>
         </div>
-        <?php if (canManage()): ?><a href="<?= e(BASE_URL) ?>/admin/results.php" class="btn btn-sm btn-outline-primary no-print">View Vote Stats</a><?php endif; ?>
+        <a href="<?= e(BASE_URL) ?>/admin/results.php" class="btn btn-sm btn-outline-primary no-print">View Vote Stats</a>
     </div>
 </div>
 <?php endif; ?>

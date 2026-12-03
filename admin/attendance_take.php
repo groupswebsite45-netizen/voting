@@ -2,7 +2,7 @@
 require_once __DIR__ . '/../config/config.php';
 requireAttendanceAccess();
 
-$classStream = getAllowedClassStream($pdo);
+$faculties = getAllowedFaculties($pdo);
 $batches = getAttendanceBatches($pdo);
 $today = date('Y-m-d');
 $date = $_GET['date'] ?? $today;
@@ -18,30 +18,22 @@ require_once __DIR__ . '/../includes/layout_start.php';
 <div class="card rounded-4 mb-3 no-print">
     <div class="card-body">
         <div class="row g-2 align-items-end">
-            <div class="col-12 col-sm-6 col-md-4 col-xl-2">
+            <div class="col-12 col-sm-6 col-md-4 col-xl-3">
                 <label class="form-label">Select Faculty</label>
                 <select id="at_class" class="form-select">
                     <option value="">-- Select Faculty --</option>
-                    <?php foreach ($classStream['classes'] as $c): ?><option value="<?= $c['id'] ?>"><?= e($c['name']) ?></option><?php endforeach; ?>
+                    <?php foreach ($faculties as $c): ?><option value="<?= $c['id'] ?>"><?= e($c['name']) ?></option><?php endforeach; ?>
                 </select>
             </div>
-            <div class="col-6 col-sm-6 col-md-4 col-xl-2">
-                <label class="form-label">Select Department</label>
-                <select id="at_stream" class="form-select"><option value="">Select Faculty first</option></select>
-            </div>
-            <div class="col-6 col-sm-4 col-xl-2">
+            <div class="col-6 col-sm-6 col-md-4 col-xl-3">
                 <label class="form-label">Batch</label>
                 <select id="at_batch" class="form-select"><option value="">All Batches</option></select>
             </div>
-            <div class="col-6 col-sm-4 col-xl-2">
-                <label class="form-label">Semester</label>
-                <input type="text" id="at_semester" class="form-control" readonly value="All">
-            </div>
-            <div class="col-6 col-sm-4 col-xl-2">
+            <div class="col-6 col-sm-6 col-md-4 col-xl-3">
                 <label class="form-label">Attendance Date</label>
                 <input type="date" id="at_date" class="form-control" value="<?= e($date) ?>" max="<?= e($today) ?>">
             </div>
-            <div class="col-12 col-md-4 col-xl-2 d-flex align-items-end">
+            <div class="col-12 col-sm-6 col-md-12 col-xl-3 d-flex align-items-end">
                 <button class="btn btn-outline-primary w-100" id="btnLoad"><i class="bi bi-people"></i> Load Students</button>
             </div>
         </div>
@@ -49,7 +41,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
     </div>
 </div>
 
-<div id="attEmpty" class="empty-state card rounded-4"><i class="bi bi-clipboard-check"></i>Select a Faculty, Department and Batch to load its students.</div>
+<div id="attEmpty" class="empty-state card rounded-4"><i class="bi bi-clipboard-check"></i>Select a Faculty (and a Batch) to load its students.</div>
 
 <div id="attPanel" class="d-none">
     <div class="row g-3 mb-3">
@@ -76,7 +68,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
         <div class="card-body">
             <div class="table-responsive">
                 <table class="table table-bordered table-striped align-middle w-100 students-table" id="attTable">
-                    <thead><tr><th>No</th><th>Profile</th><th>Student Name</th><th>Student ID</th><th>Batch</th><th>Semester</th><th>Status</th><th>Action</th></tr></thead>
+                    <thead><tr><th>No</th><th>Profile</th><th>Student Name</th><th>Gender</th><th>Student ID</th><th>Batch</th><th>Status</th><th>Action</th></tr></thead>
                     <tbody></tbody>
                 </table>
             </div>
@@ -88,23 +80,23 @@ require_once __DIR__ . '/../includes/layout_start.php';
 
 <?php
 $extraScripts = '<script>
-const CLASS_STREAMS = ' . json_encode($classStream['map']) . ';
+const LIMITED = ' . (getTakerBatchIds($pdo) ? 'true' : 'false') . ';   // taker limited to some batches
 const BATCHES = ' . json_encode($batches) . ';
 const DEFAULT_AVATARS = { Male: SJS.baseUrl + "/img/male_profile.jpg", Female: SJS.baseUrl + "/img/Female_profile.png" };
 
 const classSel = document.getElementById("at_class");
-const streamSel = document.getElementById("at_stream");
 const dateInput = document.getElementById("at_date");
 const batchSel = document.getElementById("at_batch");
-SJS.bindClassStream(classSel, streamSel, CLASS_STREAMS);
+// Batches of the chosen faculty.
 function refreshBatches() {
-    SJS.fillBatchSelect(batchSel, BATCHES.filter(b => b.status === "Active"), classSel.value || -1, streamSel.value || -1, { all: "All Batches", none: true });
+    const list = BATCHES.filter(b => b.status === "Active" && String(b.class_id) === classSel.value);
+    batchSel.innerHTML = (LIMITED ? "" : `<option value="">All Batches</option>`) + (classSel.value ? list.map(b => `<option value="${b.id}">${b.code} - ${b.name}</option>`).join("") + (LIMITED ? "" : `<option value="-1">No batch</option>`) : "");
+    batchSel.disabled = !classSel.value;
     showBatchInfo();
 }
 function showBatchInfo() {
     const b = BATCHES.find(x => String(x.id) === batchSel.value);
-    document.getElementById("at_semester").value = b ? b.semester : (batchSel.value === "-1" ? "-" : "All");
-    document.getElementById("at_batchLabel").textContent = b ? "Batch " + b.code + " - " + b.name + " · " + b.semester : (batchSel.value === "-1" ? "Students without batch" : "All Batches");
+    document.getElementById("at_batchLabel").textContent = b ? "Batch " + b.code + " - " + b.name : (batchSel.value === "-1" ? "Students without batch" : "All Batches");
 }
 
 let attTable = null;
@@ -161,11 +153,11 @@ function buildTable() {
         order: [],
         columns: [
             { data: null, orderable: false, searchable: false, render: (d, t, r, meta) => meta.row + meta.settings._iDisplayStart + 1 },
-            { data: "photo", orderable: false, searchable: false, render: (d, t, row) => `<img class="stu-photo" src="${d ? SJS.baseUrl + "/uploads/students/" + d : (DEFAULT_AVATARS[row.gender] || DEFAULT_AVATARS.Male)}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;">` },
+            { data: "photo_url", orderable: false, searchable: false, render: (d, t, r) => `<img class="stu-photo" src="${d || DEFAULT_AVATARS[r.gender] || DEFAULT_AVATARS.Male}" style="width:36px;height:36px;border-radius:50%;object-fit:cover;">` },
             { data: "student_name" },
+            { data: "gender", render: (g, t) => t === "display" ? (g === "Female" ? `<i class="bi bi-gender-female text-danger"></i> Female` : g === "Male" ? `<i class="bi bi-gender-male text-primary"></i> Male` : "-") : (g || "") },
             { data: "student_id", render: d => `<code>${d}</code>` },
             { data: "batch_label", render: (d, t, row) => t === "display" ? (row.batch_id ? `<span class="badge text-bg-light border">${d}</span>` : `<span class="text-muted small">No batch</span>`) : d },
-            { data: "semester" },
             { data: "status", defaultContent: "", render: (d, t) => t === "display" ? `<span class="badge bg-${badgeFor(d)}">${d || "Not Marked"}</span>` : (d || "Not Marked") },
             { data: null, orderable: false, searchable: false, className: "text-nowrap", render: (d, t, row) => row.is_self
                 ? `<span class="badge text-bg-light border" title="Another Attendance Taker or the Social Affairs Officer marks you">You &mdash; marked by someone else</span>`
@@ -178,17 +170,17 @@ function buildTable() {
 
 async function loadRoster(force) {
     updateDateLabel();
-    if (!classSel.value || !streamSel.value || !dateInput.value) {
+    if (!classSel.value || !dateInput.value) {
         document.getElementById("attPanel").classList.add("d-none");
         document.getElementById("attEmpty").classList.remove("d-none");
         return;
     }
-    const key = [classSel.value, streamSel.value, batchSel.value, dateInput.value].join("|");
+    const key = [classSel.value, batchSel.value, dateInput.value].join("|");
     if (!force && key === loadedKey) return;
     if (dirty && !confirm("You have unsaved attendance changes. Load a different list and discard them?")) {
         return;
     }
-    const res = await fetch(SJS.baseUrl + "/api/attendance.php?action=roster&class_id=" + classSel.value + "&section_id=" + streamSel.value + "&batch_id=" + (batchSel.value || 0) + "&date=" + dateInput.value)
+    const res = await fetch(SJS.baseUrl + "/api/attendance.php?action=roster&class_id=" + classSel.value + "&batch_id=" + (batchSel.value || 0) + "&date=" + dateInput.value)
         .then(r => r.json()).catch(() => null);
     if (!res || !res.success) { SJS.toast(res ? res.message : "Could not load students.", "error"); return; }
     roster = res.data.map(r => Object.assign(r, { id: Number(r.id), status: r.status || "" }));
@@ -198,7 +190,7 @@ async function loadRoster(force) {
     document.getElementById("attPanel").classList.remove("d-none");
     buildTable();
     updateCounts();
-    if (!roster.length) SJS.toast("No active students in " + selectedText(classSel) + " - Department " + selectedText(streamSel) + (batchSel.value ? " - " + selectedText(batchSel) : "") + ".", "warning");
+    if (!roster.length) SJS.toast("No active students in " + selectedText(classSel) + (batchSel.value ? " - " + selectedText(batchSel) : "") + ".", "warning");
 }
 
 async function saveAttendance() {
@@ -207,7 +199,7 @@ async function saveAttendance() {
     const btn = document.getElementById("btnSave"); btn.disabled = true;
     const res = await SJS.api(SJS.baseUrl + "/api/attendance.php", {
         method: "POST",
-        body: { class_id: Number(classSel.value), section_id: Number(streamSel.value), batch_id: Number(batchSel.value || 0), date: dateInput.value, records },
+        body: { class_id: Number(classSel.value), batch_id: Number(batchSel.value || 0), date: dateInput.value, records },
     });
     btn.disabled = false;
     if (res.success) {
@@ -219,10 +211,9 @@ async function saveAttendance() {
     }
 }
 
-streamSel.addEventListener("change", () => { refreshBatches(); loadRoster(false); });
 batchSel.addEventListener("change", () => { showBatchInfo(); loadRoster(false); });
 dateInput.addEventListener("change", () => loadRoster(false));
-classSel.addEventListener("change", () => { refreshBatches(); loadedKey = ""; if (!streamSel.value) { document.getElementById("attPanel").classList.add("d-none"); document.getElementById("attEmpty").classList.remove("d-none"); } });
+classSel.addEventListener("change", () => { refreshBatches(); loadedKey = ""; loadRoster(false); });
 document.getElementById("btnLoad").addEventListener("click", () => loadRoster(true));
 window.addEventListener("beforeunload", e => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
 updateDateLabel();

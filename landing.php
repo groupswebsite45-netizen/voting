@@ -115,7 +115,7 @@ $fmt = fn(string $d) => date('d M Y', strtotime($d));
             <div class="hero-badge">
                 <span class="ico"><i class="bi bi-check2-square"></i></span>
                 <div><strong><?= e($election['election_name']) ?> <span class="status-pill status-<?= e($election['status']) ?>"><?= e($election['status']) ?></span></strong>
-                <span><?= e($fmt($election['start_date'])) ?><?= $election['end_date'] !== $election['start_date'] ? ' – ' . e($fmt($election['end_date'])) : '' ?></span></div>
+                <span><?= e(formatElectionWindow($election)) ?></span></div>
             </div>
             <?php endif; ?>
         </div>
@@ -147,7 +147,7 @@ $fmt = fn(string $d) => date('d M Y', strtotime($d));
             <h2 class="section-title">Leadership elections, done the right way</h2>
             <p class="section-lead" style="margin-bottom:24px;">Choosing student leaders should be fair, simple and secure. This system replaces paper ballots with a digital process where only students who are present on election day can vote &mdash; once for each position.</p>
             <ul class="about-points">
-                <li><span class="ico"><i class="bi bi-mortarboard-fill"></i></span><div><strong>Built for our university</strong><span class="desc">Made around our Faculties, Departments, Election Committee and Student Union positions &mdash; not a generic off-the-shelf tool.</span></div></li>
+                <li><span class="ico"><i class="bi bi-mortarboard-fill"></i></span><div><strong>Built for our university</strong><span class="desc">Made around our Faculties, Batches, Election Committee and Student Union positions &mdash; not a generic off-the-shelf tool.</span></div></li>
                 <li><span class="ico"><i class="bi bi-calendar2-check-fill"></i></span><div><strong>Attendance decides who can vote</strong><span class="desc">Attendance Takers from the Election Committee record attendance, and only Present students are eligible &mdash; so every vote is from a student who is actually on campus.</span></div></li>
                 <li><span class="ico"><i class="bi bi-eye-fill"></i></span><div><strong>Open, auditable results</strong><span class="desc">Results, result papers and posters are generated straight from the recorded votes, with no manual counting.</span></div></li>
             </ul>
@@ -169,7 +169,7 @@ $fmt = fn(string $d) => date('d M Y', strtotime($d));
             <div class="service-card reveal"><div class="service-icon"><i class="bi bi-people-fill"></i></div><h3>Role-Based Portals</h3><p>Separate Social Affairs Officer and Student portals, with an Election Committee section for Attendance Takers, each showing only what that person needs.</p></div>
             <div class="service-card reveal"><div class="service-icon"><i class="bi bi-broadcast"></i></div><h3>Live Results</h3><p>Watch vote counts and percentages update automatically as students vote, position by position.</p></div>
             <div class="service-card reveal"><div class="service-icon"><i class="bi bi-file-earmark-text-fill"></i></div><h3>Result Paper &amp; Poster</h3><p>Print the official result paper or download a ready-to-share winners&rsquo; poster for the whole university.</p></div>
-            <div class="service-card reveal"><div class="service-icon"><i class="bi bi-diagram-3-fill"></i></div><h3>Faculties &amp; Departments</h3><p>Faculties with their departments, Attendance Takers assigned to each, and students organised department by department.</p></div>
+            <div class="service-card reveal"><div class="service-icon"><i class="bi bi-diagram-3-fill"></i></div><h3>Faculties &amp; Batches</h3><p>Faculties with their batches, Attendance Takers assigned to each faculty, and students organised batch by batch.</p></div>
         </div>
     </div>
 </section>
@@ -184,7 +184,7 @@ $fmt = fn(string $d) => date('d M Y', strtotime($d));
                 <p><?= e($election['description'] ?: 'Student Union election for ' . $schoolName . '.') ?></p>
                 <div class="election-meta">
                     <span><i class="bi bi-flag-fill"></i> Status: <strong><?= e($election['status']) ?></strong></span>
-                    <span><i class="bi bi-calendar-event"></i> <?= e($fmt($election['start_date'])) ?><?= $election['end_date'] !== $election['start_date'] ? ' &rarr; ' . e($fmt($election['end_date'])) : '' ?></span>
+                    <span><i class="bi bi-calendar-event"></i> <?= e(formatElectionWindow($election)) ?></span>
                     <span><i class="bi bi-mortarboard"></i> Academic year <?= e($election['academic_year']) ?></span>
                 </div>
             <?php else: ?>
@@ -212,7 +212,7 @@ $fmt = fn(string $d) => date('d M Y', strtotime($d));
             <p class="section-lead">The real workflow that carries a student from registration to a finished result report.</p>
         </div>
         <div class="activity-grid">
-            <div class="activity-card reveal"><div class="activity-visual"><i class="bi bi-person-plus-fill"></i></div><div class="activity-body"><h3>Voter Registration</h3><p>Every student is registered with a unique Student ID and Voter ID, placed in their Faculty and Department.</p></div></div>
+            <div class="activity-card reveal"><div class="activity-visual"><i class="bi bi-person-plus-fill"></i></div><div class="activity-body"><h3>Voter Registration</h3><p>Every student is registered with a unique Student ID and Voter ID, placed in their Faculty and Batch.</p></div></div>
             <div class="activity-card reveal"><div class="activity-visual"><i class="bi bi-person-badge-fill"></i></div><div class="activity-body"><h3>Candidate Registration</h3><p>Eligible students are registered as candidates for one Student Union position each, with an optional platform statement.</p></div></div>
             <div class="activity-card reveal"><div class="activity-visual"><i class="bi bi-check2-square"></i></div><div class="activity-body"><h3>Voting Day</h3><p>Present students log in, review every candidate and submit their choice for each position in one go.</p></div></div>
             <div class="activity-card reveal"><div class="activity-visual"><i class="bi bi-bar-chart-line-fill"></i></div><div class="activity-body"><h3>Results &amp; Reports</h3><p>Votes, percentages and winners appear instantly, ready to print or share as an official result paper and poster.</p></div></div>
@@ -286,7 +286,7 @@ $fmt = fn(string $d) => date('d M Y', strtotime($d));
     </div>
     <div class="footer-bottom">
         <span>&copy; <?= e($year) ?> <?= e($schoolName) ?>. All Rights Reserved.</span>
-        <span>Developed by <strong>Najiib and Farah</strong></span>
+        <span>Developed By <strong>SCIENCE-BATCH04</strong></span>
     </div>
 </footer>
 

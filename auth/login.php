@@ -15,9 +15,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $remember = !empty($_POST['remember']);
 
     if ($username === '') {
-        $error = 'Please enter your username or ID.';
+        $error = 'Fadlan geli username-kaaga ama ID-gaaga.';
     } elseif ($password === '') {
-        $error = 'Please enter your password.';
+        $error = 'Fadlan geli password-kaaga.';
     } else {
         // No portal selector: the account's own stored role decides where it lands.
         $result = attemptLogin($pdo, $username, $password);
@@ -45,7 +45,7 @@ $schoolLogoUrl = $schoolLogo ? UPLOAD_URL_SCHOOL . '/' . $schoolLogo : null;
 <meta charset="UTF-8">
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Sign In | <?= e($schoolName) ?></title>
+<title>Login | <?= e($schoolName) ?></title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
@@ -64,15 +64,15 @@ $schoolLogoUrl = $schoolLogo ? UPLOAD_URL_SCHOOL . '/' . $schoolLogo : null;
         <i class="fa-solid fa-leaf lp-leaf-corner bl" aria-hidden="true"></i>
         <div class="lp-card">
             <div class="lp-icon-badge"><i class="fa-solid fa-check-to-slot" aria-hidden="true"></i></div>
-            <h2>Welcome Back!</h2>
-            <p class="lp-subtitle">Login to access the Student Voting System</p>
+            <h2>Ku soo dhowow!</h2>
+            <p class="lp-subtitle">Gal si aad u isticmaasho Nidaamka Codeynta Ardayda</p>
             <div class="lp-divider"></div>
 
             <?php if (!empty($_GET['activated'])): ?>
-                <div class="alert alert-success py-2" role="alert"><i class="fa-solid fa-circle-check"></i> Your account is activated. Log in with your Student ID and your new password.</div>
+                <div class="alert alert-success py-2" role="alert"><i class="fa-solid fa-circle-check"></i> Account-kaaga waa la hawlgeliyay. Ku gal Student ID-gaaga iyo password-kaaga cusub.</div>
             <?php endif; ?>
             <?php if (!empty($_GET['reset'])): ?>
-                <div class="alert alert-success py-2" role="alert">Password reset successfully. Please log in with your new password.</div>
+                <div class="alert alert-success py-2" role="alert">Password-ka si guul leh ayaa loo beddelay. Fadlan ku gal password-kaaga cusub.</div>
             <?php endif; ?>
             <?php if ($error): ?>
                 <div class="alert alert-danger py-2" role="alert"><?= e($error) ?></div>
@@ -110,14 +110,14 @@ $schoolLogoUrl = $schoolLogo ? UPLOAD_URL_SCHOOL . '/' . $schoolLogo : null;
             </form>
 
             <div class="text-center mt-3" style="font-size:14px;">
-                New student? <a href="<?= e(BASE_URL) ?>/auth/signup.php" style="color:#0B8F4D;font-weight:700;text-decoration:none;"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Sign Up</a>
-                <div class="text-muted" style="font-size:12px;">Activate the account the Social Affairs Office registered for you.</div>
+                Arday cusub? <a href="<?= e(BASE_URL) ?>/auth/signup.php" style="color:#0B8F4D;font-weight:700;text-decoration:none;"><i class="fa-solid fa-user-plus" aria-hidden="true"></i> Sign Up</a>
+                <div class="text-muted" style="font-size:12px;">Hawlgeli account-ka uu Guddiga Doorashada NAJUSGM kuu diiwaangeliyay.</div>
             </div>
 
             <div class="lp-card-footer">
                 <hr>
-                <div class="lp-auth-note">Only for Authorized Users</div>
-                <div class="lp-quote">&ldquo;Together We Build a Brighter Future&rdquo;</div>
+                <div class="lp-auth-note">Kaliya dadka loo oggol yahay</div>
+                <div class="lp-quote">&ldquo;Wadajir ayaan u dhisaynaa mustaqbal ifaya&rdquo;</div>
                 <div class="lp-leaf-divider"><hr><i class="fa-solid fa-leaf" aria-hidden="true"></i><hr></div>
             </div>
         </div>

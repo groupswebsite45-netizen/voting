@@ -67,9 +67,9 @@ require_once __DIR__ . '/../includes/layout_start.php';
                         <div class="form-text">Shown to this user in their sidebar and profile.</div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">Telephone (Hormuud)</label>
-                        <input type="tel" name="phone" id="u_phone" class="form-control" required inputmode="tel" maxlength="16" placeholder="0615837586">
-                        <div class="form-text">61 or 77 number (9 or 10 digits). Forgot Password codes are sent to it by SMS.</div>
+                        <label class="form-label">Telephone Number</label>
+                        <input type="tel" name="phone" id="u_phone" class="form-control" required inputmode="tel" maxlength="16" placeholder="Telephone number">
+                        <div class="form-text">Forgot Password codes are sent to it by SMS.</div>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">Email <span class="text-muted small">(optional)</span></label>

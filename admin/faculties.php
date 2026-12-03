@@ -15,7 +15,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
     <div class="card-body pt-2">
         <div class="table-responsive">
             <table class="table table-bordered table-striped align-middle w-100" id="orgTable">
-                <thead><tr><th>#</th><th>Name</th><th>Code</th><th>Departments</th><th>Batches</th><th>Students</th><th>Candidates</th><th>Status</th><th class="no-print">Actions</th></tr></thead>
+                <thead><tr><th>#</th><th>Name</th><th>Code</th><th>Batches</th><th>Students</th><th>Candidates</th><th>Status</th><th class="no-print">Actions</th></tr></thead>
                 <tbody></tbody>
             </table>
         </div>
@@ -56,7 +56,7 @@ function openForm(id) {
     modal().show();
 }
 function del(id) {
-    SJS.confirmAction("Delete this faculty? This only works if no departments, batches or students are linked to it.", async () => {
+    SJS.confirmAction("Delete this faculty? This only works if no batches or students are linked to it.", async () => {
         const fd = new FormData(); fd.append("entity", "faculty"); fd.append("action", "delete"); fd.append("id", id);
         const r = await SJS.api(API, { method: "POST", body: fd });
         SJS.toast(r.message, r.success ? "success" : "error"); if (r.success) table.ajax.reload(null, false);
@@ -70,7 +70,7 @@ $(function () {
             { data: null, orderable: false, searchable: false, render: (d, t, r, m) => m.row + m.settings._iDisplayStart + 1 },
             { data: "name", render: d => esc(d) },
             { data: "code", render: d => `<span class="badge text-bg-secondary">${esc(d)}</span>` },
-            { data: "departments" }, { data: "batches" }, { data: "students" }, { data: "candidates" },
+            { data: "batches" }, { data: "students" }, { data: "candidates" },
             { data: "status", render: s => `<span class="badge bg-${s === "Active" ? "success" : "secondary"}">${s}</span>` },
             { data: null, orderable: false, className: "no-print text-nowrap", render: (d, t, r) =>
                 `<button class="btn btn-info btn-sm text-white" onclick="openForm(${r.id})"><i class="bi bi-pencil-square"></i> Edit</button> ` +

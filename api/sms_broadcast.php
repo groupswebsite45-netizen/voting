@@ -1,0 +1,223 @@
+<?php
+/**
+ * Send SMS (Social Affairs Officer and Chairperson): one notice to all students, or to chosen
+ * faculties and / or batches. Placeholders such as {first_name} are filled in per student.
+ * A broadcast stores its recipients with their final text and is sent in small chunks by the
+ * page (action send_chunk), so a long list never hits a PHP timeout and can be resumed.
+ */
+require_once __DIR__ . '/../config/config.php';
+header('Content-Type: application/json');
+requireStaff();
+
+const BC_MAX_CHARS = 459;   // 3 SMS parts
+const BC_CHUNK = 10;        // SMS per request
+const BC_PERSONAL = ['{student_name}', '{first_name}', '{student_id}'];
+
+/** GSM-7 text: 160 chars in one SMS, 153 per part; anything else (Unicode): 70 / 67. */
+function smsParts(string $text): array
+{
+    $gsm = (bool) preg_match('/^[A-Za-z0-9 \r\n@£$¥èéùìòÇØøÅåΔ_ΦΓΛΩΠΨΣΘΞÆæßÉ!"#¤%&\'()*+,\-.\/:;<=>?¡ÄÖÑÜ§¿äöñüà^{}\\\\\[~\]|€]*$/u', $text);
+    $len = mb_strlen($text);
+    if ($gsm) $len += preg_match_all('/[\^{}\\\\\[~\]|€]/u', $text);   // these count double
+    $one = $gsm ? 160 : 70; $multi = $gsm ? 153 : 67;
+    return ['chars' => $len, 'parts' => $len <= $one ? 1 : (int) ceil($len / $multi), 'encoding' => $gsm ? 'GSM' : 'Unicode', 'per' => $one];
+}
+
+/** The chosen audience from the request: [where SQL, params, label] or an error string. */
+function bcAudience(PDO $pdo): array|string
+{
+    if (!empty($_POST['all'])) return ['', [], 'Dhammaan ardayda'];
+    $fac = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['faculties'] ?? [])))));
+    $bat = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['batches'] ?? [])))));
+    if (!$fac && !$bat) return 'Dooro cidda loo dirayo (dhammaan ardayda, kulliyad ama batch).';
+    $or = []; $params = []; $labels = [];
+    if ($fac) {
+        $in = implode(',', array_fill(0, count($fac), '?'));
+        $or[] = "s.class_id IN ($in)"; array_push($params, ...$fac);
+        $q = $pdo->prepare("SELECT code FROM classes WHERE id IN ($in) ORDER BY code"); $q->execute($fac);
+        $labels = array_merge($labels, $q->fetchAll(PDO::FETCH_COLUMN));
+    }
+    if ($bat) {
+        $in = implode(',', array_fill(0, count($bat), '?'));
+        $or[] = "s.batch_id IN ($in)"; array_push($params, ...$bat);
+        $q = $pdo->prepare("SELECT CONCAT(c.code, ' ', b.name) FROM batches b JOIN classes c ON c.id = b.class_id WHERE b.id IN ($in) ORDER BY c.code, b.batch_number");
+        $q->execute($bat);
+        $labels = array_merge($labels, $q->fetchAll(PDO::FETCH_COLUMN));
+    }
+    return [' AND (' . implode(' OR ', $or) . ')', $params, mb_substr(implode(', ', $labels), 0, 255)];
+}
+
+/**
+ * The messages to send: one per telephone number, or one per student when the text names
+ * the student. Returns [rows[phone, names, text], students, noPhone].
+ */
+function bcBuild(PDO $pdo, string $where, array $params, string $message): array
+{
+    $st = $pdo->prepare("SELECT s.student_id, s.student_name, c.code AS faculty, u.phone
+                         FROM students s JOIN users u ON u.id = s.user_id JOIN classes c ON c.id = s.class_id
+                         WHERE s.status = 'Active' AND u.status = 'Active' $where ORDER BY c.code, s.student_name");
+    $st->execute($params);
+    $personal = false;
+    foreach (BC_PERSONAL as $p) if (str_contains($message, $p)) $personal = true;
+    $date = date('d/m/Y');
+    $rows = []; $students = 0; $noPhone = 0;
+    foreach ($st as $r) {
+        $students++;
+        $phone = normalizePhone($r['phone']);
+        if (!$phone) { $noPhone++; continue; }
+        $text = strtr($message, [
+            '{student_name}' => $r['student_name'],
+            '{first_name}' => strtok($r['student_name'], ' '),
+            '{student_id}' => $r['student_id'],
+            '{faculty}' => $r['faculty'],
+            '{date}' => $date,
+        ]);
+        $key = $personal ? $phone . '|' . $r['student_id'] : $phone;
+        if (isset($rows[$key])) { $rows[$key]['names'][] = $r['student_name']; continue; }
+        $rows[$key] = ['phone' => $phone, 'names' => [$r['student_name']], 'text' => mb_substr($text, 0, 480)];
+    }
+    return [array_values($rows), $students, $noPhone];
+}
+
+function bcRow(PDO $pdo, int $id): ?array
+{
+    $s = $pdo->prepare('SELECT b.*, u.full_name AS sender, u.username AS sender_user FROM sms_broadcasts b LEFT JOIN users u ON u.id = b.created_by WHERE b.id = ?');
+    $s->execute([$id]);
+    return $s->fetch() ?: null;
+}
+
+function bcProgress(array $b): array
+{
+    return ['id' => (int) $b['id'], 'status' => $b['status'], 'total' => (int) $b['total'], 'sent' => (int) $b['sent'],
+            'failed' => (int) $b['failed'], 'done' => (int) $b['sent'] + (int) $b['failed'], 'label' => $b['target_label']];
+}
+
+$action = $_GET['action'] ?? $_POST['action'] ?? '';
+
+// ---------- GET ----------
+if ($_SERVER['REQUEST_METHOD'] === 'GET') {
+    if ($action === 'list') {
+        $rows = $pdo->query("SELECT b.id, b.target_label, b.message, b.total, b.sent, b.failed, b.skipped, b.status, b.created_at, b.finished_at,
+                                    COALESCE(s.student_name, u.full_name, u.username) AS sender
+                             FROM sms_broadcasts b LEFT JOIN users u ON u.id = b.created_by LEFT JOIN students s ON s.user_id = u.id
+                             ORDER BY b.id DESC LIMIT 200")->fetchAll();
+        jsonResponse(['success' => true, 'data' => $rows]);
+    }
+    if ($action === 'detail') {
+        $b = bcRow($pdo, (int) ($_GET['id'] ?? 0));
+        if (!$b) jsonResponse(['success' => false, 'message' => 'Lama helin.'], 404);
+        $r = $pdo->prepare("SELECT phone, student_names, text, status, error, sent_at FROM sms_broadcast_recipients WHERE broadcast_id = ?
+                            ORDER BY FIELD(status, 'Failed', 'Pending', 'Sent', 'Test'), id");
+        $r->execute([$b['id']]);
+        $rows = array_map(fn($x) => $x + ['phone_fmt' => formatPhone($x['phone'])], $r->fetchAll());
+        jsonResponse(['success' => true, 'broadcast' => $b, 'recipients' => $rows]);
+    }
+    if ($action === 'active') {   // a broadcast still sending (e.g. after a page reload)
+        $b = $pdo->query("SELECT * FROM sms_broadcasts WHERE status = 'Sending' ORDER BY id DESC LIMIT 1")->fetch();
+        jsonResponse(['success' => true, 'progress' => $b ? bcProgress($b) : null]);
+    }
+    jsonResponse(['success' => false, 'message' => 'Unknown action.'], 400);
+}
+
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') jsonResponse(['success' => false, 'message' => 'Method not allowed.'], 405);
+requireCsrf();
+
+// ---------- Check it (costs nothing) / send it ----------
+if ($action === 'preview' || $action === 'create' || $action === 'test_send') {
+    $message = trim(preg_replace("/\r\n?/", "\n", (string) ($_POST['message'] ?? '')));
+    if ($message === '') jsonResponse(['success' => false, 'message' => 'Qor fariinta.'], 422);
+    if (mb_strlen($message) > BC_MAX_CHARS) jsonResponse(['success' => false, 'message' => 'Fariintu waa inaanay ka badnaan ' . BC_MAX_CHARS . ' xaraf.'], 422);
+    $a = bcAudience($pdo);
+    if (is_string($a)) jsonResponse(['success' => false, 'message' => $a], 422);
+    [$rows, $students, $noPhone] = bcBuild($pdo, $a[0], $a[1], $message);
+    if (!$rows) jsonResponse(['success' => false, 'message' => 'Arday lambar telephone leh lagama helin cidda aad dooratay.'], 422);
+
+    // One test SMS to a number of the sender's own (the text as the first student gets it).
+    if ($action === 'test_send') {
+        $to = normalizePhone($_POST['phone'] ?? '');
+        if (!$to) jsonResponse(['success' => false, 'message' => 'Geli lambar telephone sax ah.'], 422);
+        if (!sendSms($pdo, $to, $rows[0]['text'])) jsonResponse(['success' => false, 'message' => 'Lama diri karo: ' . smsLastError()], 422);
+        logActivity($pdo, currentUserId(), 'Send SMS test', $to);
+        jsonResponse(['success' => true, 'message' => smsMode() === 'test'
+            ? 'Test mode: fariinta waxaa lagu kaydiyay SMS Outbox (SMS dhab ah lama dirin).'
+            : 'Fariin tijaabo ah ayaa loo diray ' . formatPhone($to) . '.']);
+    }
+
+    $sms = 0; $phones = [];
+    foreach ($rows as $r) { $sms += smsParts($r['text'])['parts']; $phones[$r['phone']] = true; }
+
+    if ($action === 'preview') {
+        $samples = array_map(fn($r) => ['phone' => formatPhone($r['phone']), 'names' => implode(', ', $r['names']), 'text' => $r['text']] + smsParts($r['text']),
+                             array_slice($rows, 0, 3));
+        jsonResponse(['success' => true, 'label' => $a[2], 'students' => $students, 'recipients' => count($rows), 'phones' => count($phones),
+                      'no_phone' => $noPhone, 'sms' => $sms, 'samples' => $samples, 'mode' => smsMode()]);
+    }
+
+    $pdo->beginTransaction();
+    $pdo->prepare('INSERT INTO sms_broadcasts (target_label, message, total, skipped, created_by) VALUES (?, ?, ?, ?, ?)')
+        ->execute([$a[2], $message, count($rows), $noPhone, currentUserId()]);
+    $id = (int) $pdo->lastInsertId();
+    $ins = $pdo->prepare('INSERT INTO sms_broadcast_recipients (broadcast_id, phone, student_names, text) VALUES (?, ?, ?, ?)');
+    foreach ($rows as $r) $ins->execute([$id, $r['phone'], mb_substr(implode(', ', $r['names']), 0, 255), $r['text']]);
+    $pdo->commit();
+    logActivity($pdo, currentUserId(), 'Send SMS', $a[2] . ': ' . count($rows) . ' messages');
+    jsonResponse(['success' => true, 'progress' => bcProgress(bcRow($pdo, $id))]);
+}
+
+$id = (int) ($_POST['id'] ?? 0);
+$b = $id ? bcRow($pdo, $id) : null;
+if (!$b) jsonResponse(['success' => false, 'message' => 'Fariintan lama helin.'], 404);
+
+// ---------- Send the next few ----------
+if ($action === 'send_chunk') {
+    session_write_close();              // do not block the user's other pages while sending
+    @set_time_limit(120);
+    if ($b['status'] !== 'Sending') jsonResponse(['success' => true, 'progress' => bcProgress($b)]);
+    // One sender at a time per broadcast (e.g. the page open in two tabs).
+    $lock = 'snugm_bc_' . $id;
+    if (!(int) $pdo->query('SELECT GET_LOCK(' . $pdo->quote($lock) . ', 0)')->fetchColumn()) {
+        jsonResponse(['success' => true, 'busy' => true, 'progress' => bcProgress($b)]);
+    }
+    try {
+        $rows = $pdo->prepare("SELECT id, phone, text FROM sms_broadcast_recipients WHERE broadcast_id = ? AND status = 'Pending' ORDER BY id LIMIT " . BC_CHUNK);
+        $rows->execute([$id]);
+        $upd = $pdo->prepare('UPDATE sms_broadcast_recipients SET status = ?, error = ?, sent_at = NOW() WHERE id = ?');
+        $now = $pdo->prepare('SELECT status FROM sms_broadcasts WHERE id = ?');
+        foreach ($rows->fetchAll() as $r) {
+            $now->execute([$id]);
+            if ($now->fetchColumn() !== 'Sending') break;          // stopped meanwhile
+            $ok = sendSms($pdo, $r['phone'], $r['text']);
+            $upd->execute([$ok ? (smsMode() === 'test' ? 'Test' : 'Sent') : 'Failed', $ok ? null : mb_substr(smsLastError(), 0, 255), $r['id']]);
+            $pdo->prepare('UPDATE sms_broadcasts SET ' . ($ok ? 'sent = sent + 1' : 'failed = failed + 1') . ' WHERE id = ?')->execute([$id]);
+        }
+        $left = $pdo->prepare("SELECT COUNT(*) FROM sms_broadcast_recipients WHERE broadcast_id = ? AND status = 'Pending'");
+        $left->execute([$id]);
+        if ((int) $left->fetchColumn() === 0) {
+            $pdo->prepare("UPDATE sms_broadcasts SET status = 'Done', finished_at = NOW() WHERE id = ? AND status = 'Sending'")->execute([$id]);
+        }
+    } finally {
+        $pdo->query('SELECT RELEASE_LOCK(' . $pdo->quote($lock) . ')');
+    }
+    jsonResponse(['success' => true, 'progress' => bcProgress(bcRow($pdo, $id))]);
+}
+
+if ($action === 'stop') {
+    $pdo->prepare("UPDATE sms_broadcasts SET status = 'Stopped', finished_at = NOW() WHERE id = ? AND status = 'Sending'")->execute([$id]);
+    jsonResponse(['success' => true, 'message' => 'Dirista waa la joojiyay.', 'progress' => bcProgress(bcRow($pdo, $id))]);
+}
+
+// Continue a stopped one, or send the failed ones again.
+if ($action === 'resume' || $action === 'retry_failed') {
+    if ($action === 'retry_failed') {
+        $n = $pdo->prepare("UPDATE sms_broadcast_recipients SET status = 'Pending', error = NULL WHERE broadcast_id = ? AND status = 'Failed'");
+        $n->execute([$id]);
+        $pdo->prepare('UPDATE sms_broadcasts SET failed = GREATEST(CAST(failed AS SIGNED) - ?, 0) WHERE id = ?')->execute([$n->rowCount(), $id]);
+    }
+    $left = $pdo->prepare("SELECT COUNT(*) FROM sms_broadcast_recipients WHERE broadcast_id = ? AND status = 'Pending'");
+    $left->execute([$id]);
+    if ((int) $left->fetchColumn() === 0) jsonResponse(['success' => false, 'message' => 'Wax la diro oo haray ma jiro.'], 422);
+    $pdo->prepare("UPDATE sms_broadcasts SET status = 'Sending', finished_at = NULL WHERE id = ?")->execute([$id]);
+    jsonResponse(['success' => true, 'progress' => bcProgress(bcRow($pdo, $id))]);
+}
+
+jsonResponse(['success' => false, 'message' => 'Unknown action.'], 400);

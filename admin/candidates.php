@@ -3,8 +3,6 @@ require_once __DIR__ . '/../config/config.php';
 requireStaff();
 
 $classes = $pdo->query("SELECT * FROM classes WHERE status='Active' ORDER BY name")->fetchAll();
-$sections = $pdo->query("SELECT * FROM sections WHERE status='Active' ORDER BY name")->fetchAll();
-$classStream = getClassStreamData($pdo);
 $positions = $pdo->query("SELECT * FROM positions WHERE status='Active' ORDER BY priority, name")->fetchAll();
 
 $pageTitle = 'Candidates';
@@ -18,10 +16,6 @@ require_once __DIR__ . '/../includes/layout_start.php';
             <select id="filterClass" class="form-select form-select-sm" style="width:auto;">
                 <option value="">All Faculties</option>
                 <?php foreach ($classes as $c): ?><option value="<?= e($c['name']) ?>"><?= e($c['name']) ?></option><?php endforeach; ?>
-            </select>
-            <select id="filterSection" class="form-select form-select-sm" style="width:auto;">
-                <option value="">All Departments</option>
-                <?php foreach ($sections as $s): ?><option value="<?= e($s['name']) ?>"><?= e($s['name']) ?></option><?php endforeach; ?>
             </select>
             <select id="filterPosition" class="form-select form-select-sm" style="width:auto;">
                 <option value="">All Positions</option>
@@ -47,7 +41,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
         <div class="print-only print-meta">Candidate List &mdash; Generated: <span id="pmDate"></span> &nbsp;|&nbsp; Total candidates: <span id="pmTotal"></span><br><strong id="pmElection"></strong><br><strong id="pmFilter"></strong></div>
         <div class="table-responsive">
             <table class="table table-hover align-middle w-100 candidates-table" id="candidatesTable">
-                <thead><tr><th>No</th><th>Profile</th><th>Candidate ID</th><th>Student ID</th><th>Voter ID</th><th>Candidate Name</th><th>Election</th><th>Faculty</th><th>Department</th><th>Batch</th><th>Semester</th><th>Gender</th><th>Position</th><th>Platform</th><th>Status</th><th class="no-print">Action</th></tr></thead>
+                <thead><tr><th>No</th><th>Profile</th><th>Candidate ID</th><th>Student ID</th><th>Voter ID</th><th>Candidate Name</th><th>Election</th><th>Faculty</th><th>Batch</th><th>Gender</th><th>Position</th><th>Platform</th><th>Status</th><th class="no-print">Action</th></tr></thead>
                 <tbody></tbody>
             </table>
         </div>
@@ -69,10 +63,10 @@ require_once __DIR__ . '/../includes/layout_start.php';
     .candidates-table tbody tr:nth-child(even) td { background: #f6faf7 !important; }
     .candidates-table th, .candidates-table td { width: auto !important; white-space: normal !important; }
     .candidates-table th:nth-child(1), .candidates-table td:nth-child(1), .candidates-table th:nth-child(n+3):nth-child(-n+5), .candidates-table td:nth-child(n+3):nth-child(-n+5),
-    .candidates-table td:nth-child(8), .candidates-table td:nth-child(9), .candidates-table td:nth-child(10), .candidates-table td:nth-child(11), .candidates-table td:nth-child(12), .candidates-table td:nth-child(15) { white-space: nowrap !important; }
+    .candidates-table td:nth-child(8), .candidates-table td:nth-child(9), .candidates-table td:nth-child(10), .candidates-table td:nth-child(11), .candidates-table td:nth-child(13) { white-space: nowrap !important; }
     .candidates-table td:nth-child(6) { min-width: 110px; }
-    .candidates-table td:nth-child(13) { min-width: 92px; }
-    .candidates-table thead th:nth-child(14), .candidates-table tbody td:nth-child(14) { width: 26% !important; }
+    .candidates-table td:nth-child(11) { min-width: 92px; }
+    .candidates-table thead th:nth-child(12), .candidates-table tbody td:nth-child(12) { width: 26% !important; }
     .candidates-table img { width: 24px !important; height: 24px !important; }
     .candidates-table code { color: #000 !important; font-size: inherit !important; }
     .candidates-table td .badge { background: none !important; border: 0 !important; padding: 0 !important; color: #000 !important; font-size: inherit !important; font-weight: 400; }
@@ -142,20 +136,12 @@ require_once __DIR__ . '/../includes/layout_start.php';
                             <option value="Female">Female</option>
                         </select>
                     </div>
-                    <div class="row g-2">
-                        <div class="col-6 mb-2">
-                            <label class="form-label">Faculty</label>
-                            <select name="class_id" id="c_class_id" class="form-select" required>
-                                <option value="">Select</option>
-                                <?php foreach ($classStream['classes'] as $c): ?><option value="<?= $c['id'] ?>"><?= e($c['name']) ?></option><?php endforeach; ?>
-                            </select>
-                        </div>
-                        <div class="col-6 mb-2">
-                            <label class="form-label">Department</label>
-                            <select name="section_id" id="c_section_id" class="form-select" required>
-                                <option value="">Select Faculty first</option>
-                            </select>
-                        </div>
+                    <div class="mb-2">
+                        <label class="form-label">Faculty</label>
+                        <select name="class_id" id="c_class_id" class="form-select" required>
+                            <option value="">Select</option>
+                            <?php foreach ($classes as $c): ?><option value="<?= $c['id'] ?>"><?= e($c['name']) ?></option><?php endforeach; ?>
+                        </select>
                     </div>
                     <div class="mb-2">
                         <label class="form-label">Platform / Manifesto (optional)</label>
@@ -188,9 +174,7 @@ const CAN_MANAGE = ' . (canManage() ? 'true' : 'false') . ';
 const SCHOOL_NAME = ' . json_encode($schoolName) . ';
 const SCHOOL_LOGO = ' . json_encode($schoolLogoUrl) . ';
 let candidatesTable;
-const CLASS_STREAMS = ' . json_encode($classStream['map']) . ';
-const classStreamPair = SJS.bindClassStream(document.getElementById("c_class_id"), document.getElementById("c_section_id"), CLASS_STREAMS);
-SJS.bindStreamFilter(document.getElementById("filterClass"), document.getElementById("filterSection"), ' . json_encode(getStreamNamesByClassName($pdo)) . ');
+const classStreamPair = { set: c => { document.getElementById("c_class_id").value = c || ""; } };
 let dropdownsLoaded = false;
 let lookupTimer = null, lookupSeq = 0, autoFilled = false;
 
@@ -249,11 +233,12 @@ function showStudentPreview(s) {
     const box = document.getElementById("studentPreview");
     if (!s) { box.classList.add("d-none"); return; }
     box.classList.remove("d-none");
-    document.getElementById("previewPhoto").src = s.photo ? SJS.baseUrl + "/uploads/students/" + s.photo : (s.gender === "Female" ? SJS.baseUrl + "/img/Female_profile.png" : SJS.baseUrl + "/img/male_profile.jpg");
+    document.getElementById("previewPhoto").src = SJS.baseUrl + "/img/male_profile.jpg";
+    document.getElementById("previewPhoto").style.display = "none";
     document.getElementById("previewName").textContent = s.student_name + " (" + s.student_id + ")";
-    document.getElementById("previewClass").textContent = s.class_name + " - " + s.section_name;
+    document.getElementById("previewClass").textContent = "Faculty: " + s.class_name;
     document.getElementById("previewPhone").textContent = "Telephone: " + (s.phone ? SJS.fmtPhone(s.phone) : "not set");
-    document.getElementById("previewBatch").textContent = "Batch: " + (s.batch_label || "No batch") + " · Semester: " + (s.semester || "-");
+    document.getElementById("previewBatch").textContent = "Batch: " + (s.batch_label || "No batch");
 }
 
 async function lookupStudent() {
@@ -271,7 +256,7 @@ async function lookupStudent() {
         const s = res.student;
         document.getElementById("c_name").value = s.student_name;
         document.getElementById("c_gender").value = s.gender || "";
-        classStreamPair.set(s.class_id, s.section_id);
+        classStreamPair.set(s.class_id);
         autoFilled = true;
         candidateGenderChanged();
         showStudentPreview(s);
@@ -320,7 +305,7 @@ async function editCandidate(row) {
     document.getElementById("c_candidate_id_display").value = row.candidate_id;
     document.getElementById("c_name").value = row.candidate_name;
     document.getElementById("c_gender").value = row.gender;
-    classStreamPair.set(row.class_id, row.section_id);
+    classStreamPair.set(row.class_id);
     document.getElementById("c_platform").value = row.platform || "";
     document.getElementById("c_photo").value = "";
     const custom = row.candidate_profile && !row.candidate_profile.startsWith("img/candidate_");
@@ -340,21 +325,20 @@ function toggleCandidate(id, name) {
 
 function filterLabel() {
     const parts = [];
-    const c = document.getElementById("filterClass").value, st = document.getElementById("filterSection").value,
+    const c = document.getElementById("filterClass").value,
           pos = document.getElementById("filterPosition").value, stat = document.getElementById("filterStatus").value,
           q = candidatesTable.search();
     if (c) parts.push("Faculty: " + c);
-    if (st) parts.push("Department: " + st);
     if (pos) parts.push("Position: " + pos);
     if (stat) parts.push("Status: " + stat);
     if (q) parts.push("Search: \\"" + q + "\\"");
     return parts.length ? parts.join("   |   ") : "All Candidates";
 }
 const VOTER_COL = 3;
-const EXPORT_HEAD = ["#", "Candidate ID", "Student ID", "Voter ID", "Candidate Name", "Election", "Faculty", "Department", "Batch", "Semester", "Gender", "Position", "Platform", "Status"];
+const EXPORT_HEAD = ["#", "Candidate ID", "Student ID", "Voter ID", "Candidate Name", "Election", "Faculty", "Batch", "Gender", "Position", "Platform", "Status"];
 function exportRows() {
     return candidatesTable.rows({ search: "applied", order: "applied" }).data().toArray()
-        .map((r, i) => [i + 1, r.candidate_id, r.student_code, r.voter_id, r.candidate_name, r.election_name, r.class_name, r.section_name, r.batch_label, r.semester, r.gender, r.position || r.position_name, r.platform || "", r.status]);
+        .map((r, i) => [i + 1, r.candidate_id, r.student_code, r.voter_id, r.candidate_name, r.election_name, r.class_name, r.batch_label, r.gender, r.position || r.position_name, r.platform || "", r.status]);
 }
 function stamp() { return new Date().toISOString().slice(0, 10); }
 
@@ -398,7 +382,7 @@ async function downloadPdf() {
             styles: { fontSize: 8, cellPadding: 1.8, overflow: "linebreak", valign: "middle", lineColor: [200, 205, 202], lineWidth: 0.1, textColor: 30 },
             headStyles: { fillColor: [30, 126, 52], textColor: 255, fontStyle: "bold" },
             alternateRowStyles: { fillColor: [246, 250, 247] },
-            columnStyles: { 0: { cellWidth: 8 }, 1: { cellWidth: 20 }, 2: { cellWidth: 22 }, 3: { cellWidth: 24 }, 4: { cellWidth: 29 }, 5: { cellWidth: 24 }, 6: { cellWidth: 17 }, 7: { cellWidth: 14 }, 8: { cellWidth: 16 }, 9: { cellWidth: 18 }, 10: { cellWidth: 13 }, 11: { cellWidth: 22 }, 12: { cellWidth: 31 }, 13: { cellWidth: 11 } },
+            columnStyles: { 0: { cellWidth: 8 }, 1: { cellWidth: 20 }, 2: { cellWidth: 22 }, 3: { cellWidth: 24 }, 4: { cellWidth: 34 }, 5: { cellWidth: 30 }, 6: { cellWidth: 24 }, 7: { cellWidth: 22 }, 8: { cellWidth: 16 }, 9: { cellWidth: 22 }, 10: { cellWidth: 34 }, 11: { cellWidth: 13 } },
             didDrawPage: header,
             // Last 5 digits of the Voter ID (the student login password) in bold black italic.
             didParseCell: d => { if (d.section === "body" && d.column.index === VOTER_COL) { d.cell.custom = String(d.cell.raw); d.cell.text = [""]; } },
@@ -497,9 +481,7 @@ $(function () {
             { data: "candidate_name" },
             { data: "election_name", render: (d, t) => t === "display" ? `<span class="plat-cell elec-cell" title="${escHtml(d)}">${escHtml(d)}</span>` : d },
             { data: "class_name" },
-            { data: "section_name" },
             { data: "batch_label" },
-            { data: "semester" },
             { data: "gender" },
             { data: "position", render: (d, t, row) => d || row.position_name },
             { data: "platform", defaultContent: "", render: (d, t) => t === "display" ? `<span class="plat-cell" title="${escHtml(d)}">${escHtml(d) || "-"}</span>` : (d || "") },
@@ -513,8 +495,8 @@ $(function () {
         ],
     }));
 
-    ["filterClass", "filterSection", "filterPosition", "filterStatus"].forEach((id, idx) => {
-        const colIndex = [7, 8, 12, 14][idx];
+    ["filterClass", "filterPosition", "filterStatus"].forEach((id, idx) => {
+        const colIndex = [7, 10, 12][idx];
         document.getElementById(id).addEventListener("change", function () {
             candidatesTable.column(colIndex).search(this.value ? "^" + this.value + "$" : "", true, false).draw();
         });

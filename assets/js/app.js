@@ -53,11 +53,12 @@ const SJS = (() => {
             const box = document.createElement('div');
             box.className = 'sjs-field-error invalid-feedback d-block fw-semibold';
             box.textContent = msg;
-            const anchor = input.closest('.input-group, .lp-input-group') || input;
+            const anchor = input.closest('.input-group, .lp-input-group, .gender-pick') || input;
             anchor.insertAdjacentElement('afterend', box);
+            // Radio groups: any option in the group clears the message.
+            const group = input.type === 'radio' ? [...form.querySelectorAll('[name="' + name + '"]')] : [input];
             const clear = () => { input.classList.remove('is-invalid'); box.remove(); };
-            input.addEventListener('input', clear, { once: true });
-            input.addEventListener('change', clear, { once: true });
+            group.forEach(el => { el.addEventListener('input', clear, { once: true }); el.addEventListener('change', clear, { once: true }); });
             if (!first) first = input;
         });
         if (first) { first.focus({ preventScroll: true }); first.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
@@ -131,41 +132,6 @@ const SJS = (() => {
         }, extra);
     }
 
-    /**
-     * Faculty -> Department dependent dropdowns. streamMap is {classId: [{id, name}, ...]}.
-     * Changing the class rebuilds the stream list (and resets the selection) instantly.
-     * Returns { set(classId, streamId) } for filling the pair programmatically.
-     */
-    function bindClassStream(classSel, streamSel, streamMap, labels = {}) {
-        const pick = labels.pick || 'Select Department', first = labels.first || 'Select Faculty first';
-        const fill = (classId, selectedId) => {
-            const streams = streamMap[classId] || [];
-            streamSel.innerHTML = '<option value="">' + (classId ? pick : first) + '</option>' +
-                streams.map(s => '<option value="' + s.id + '">' + s.name + '</option>').join('');
-            streamSel.disabled = !classId;
-            streamSel.value = selectedId && streams.some(s => String(s.id) === String(selectedId)) ? String(selectedId) : '';
-        };
-        classSel.addEventListener('change', () => fill(classSel.value));
-        classSel.form?.addEventListener('reset', () => setTimeout(() => fill(classSel.value, streamSel.value), 0));
-        fill(classSel.value);
-        return { set(classId, streamId) { classSel.value = classId || ''; fill(classSel.value, streamId); } };
-    }
-
-    /**
-     * Filter bars: choosing a class limits the stream dropdown to the streams that class
-     * really has (its own departments), and "All Faculties" shows every stream again.
-     */
-    function bindStreamFilter(classSel, streamSel, byClassName) {
-        const all = [...streamSel.options].map(o => o.value).filter(Boolean);
-        classSel.addEventListener('change', () => {
-            const allowed = classSel.value ? (byClassName[classSel.value] || []) : all;
-            const keep = streamSel.value;
-            streamSel.innerHTML = '<option value="">All Departments</option>' + allowed.map(n => '<option value="' + n + '">' + n + '</option>').join('');
-            if (allowed.includes(keep)) streamSel.value = keep;
-            else if (keep) { streamSel.value = ''; streamSel.dispatchEvent(new Event('change')); }
-        });
-    }
-
     /** Credit line printed at the foot of every downloaded / printed file. */
     const CREDIT = 'Developed by Najiib and Farah';
     function pdfCredit(doc, W, H) {
@@ -182,19 +148,6 @@ const SJS = (() => {
         ws.headerFooter = { oddFooter: '&C' + CREDIT };
     }
 
-    /**
-     * Batch dropdown that follows the Faculty/Department choice.
-     * opts.all = label of the "every batch" option, opts.none = add a "Students without batch" option (-1).
-     */
-    function fillBatchSelect(sel, batches, classId, sectionId, opts = {}) {
-        const keep = sel.value;
-        const list = batches.filter(b => (!classId || String(b.class_id) === String(classId)) && (!sectionId || String(b.section_id) === String(sectionId)));
-        sel.innerHTML = '<option value="">' + (opts.all || 'All Batches') + '</option>' +
-            list.map(b => '<option value="' + b.id + '">' + b.code + ' - ' + b.name + ' (' + b.semester + ')' + (b.status !== 'Active' ? ' [' + b.status + ']' : '') + '</option>').join('') +
-            (opts.none ? '<option value="-1">Students without batch</option>' : '');
-        if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
-        return list;
-    }
 
     /** Stored Hormuud number 615837586 -> "061 583 7586" for display. */
     function fmtPhone(p) {
@@ -202,7 +155,7 @@ const SJS = (() => {
         return p.length === 9 ? '0' + p.slice(0, 2) + ' ' + p.slice(2, 5) + ' ' + p.slice(5) : p;
     }
 
-    return { fmtPhone, toast, api, showFieldErrors, clearFieldErrors, confirmAction, dataTableDefaults, bindClassStream, bindStreamFilter, fillBatchSelect, csrfToken, baseUrl, CREDIT, pdfCredit, excelCredit };
+    return { fmtPhone, toast, api, showFieldErrors, clearFieldErrors, confirmAction, dataTableDefaults, csrfToken, baseUrl, CREDIT, pdfCredit, excelCredit };
 })();
 
 /**

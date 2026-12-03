@@ -3,10 +3,11 @@
  * Elections API. Admin only.
  * GET  ?action=list
  * GET  ?action=positions&id=   -> positions (assigned flag) for one election
- * POST action=create|update|set_status|delete|assign_positions
+ * POST action=create|update|set_status|delete|assign_positions|extend
  *
  * Status rules: Draft and Cancelled are manual. Once an election is activated
- * its status follows the dates automatically (Scheduled -> Active -> Closed).
+ * its status follows the date + time automatically (Scheduled -> Active -> Closed).
+ * extend: id + minutes (15/30/60/120) or end_date + end_time -> a later closing time (re-opens a closed election).
  */
 require_once __DIR__ . '/../config/config.php';
 header('Content-Type: application/json');
@@ -48,6 +49,8 @@ if ($action === 'create' || $action === 'update') {
     $desc = trim($_POST['description'] ?? '');
     $start = $_POST['start_date'] ?? '';
     $end = $_POST['end_date'] ?? '';
+    $startTime = (string) ($_POST['start_time'] ?? '');
+    $endTime = (string) ($_POST['end_time'] ?? '');
 
     if ($name === '' || mb_strlen($name) > 150) {
         jsonResponse(['success' => false, 'message' => 'Election name is required (max 150 characters).'], 422);
@@ -58,16 +61,18 @@ if ($action === 'create' || $action === 'update') {
 
     $currentStart = $currentEnd = null;
     if ($id > 0) {
-        $cur = $pdo->prepare('SELECT start_date, end_date FROM elections WHERE id = ?');
+        $cur = $pdo->prepare('SELECT start_date, start_time, end_date, end_time FROM elections WHERE id = ?');
         $cur->execute([$id]);
         if ($row = $cur->fetch()) {
-            $currentStart = $row['start_date'];
-            $currentEnd = $row['end_date'];
+            $currentStart = electionStartAt($row);
+            $currentEnd = electionEndAt($row);
         }
     }
-    if ($dateError = validateElectionDates($start, $end, $currentStart, $currentEnd)) {
+    if ($dateError = validateElectionWindow($start, $startTime, $end, $endTime, $currentStart, $currentEnd)) {
         jsonResponse(['success' => false, 'message' => $dateError], 422);
     }
+    $startTime = normalizeTime($startTime);
+    $endTime = normalizeTime($endTime);
 
     // Academic year is always derived from the start date, never typed in.
     $academicYear = academicYearFor($start);
@@ -75,8 +80,8 @@ if ($action === 'create' || $action === 'update') {
 
     try {
         if ($id > 0) {
-            $pdo->prepare('UPDATE elections SET election_name=?, election_year=?, academic_year=?, description=?, start_date=?, end_date=? WHERE id=?')
-                ->execute([$name, $year, $academicYear, $desc, $start, $end, $id]);
+            $pdo->prepare('UPDATE elections SET election_name=?, election_year=?, academic_year=?, description=?, start_date=?, start_time=?, end_date=?, end_time=? WHERE id=?')
+                ->execute([$name, $year, $academicYear, $desc, $start, $startTime, $end, $endTime, $id]);
             syncElectionStatuses($pdo);
             logActivity($pdo, currentUserId(), 'Election Updated', $name);
             jsonResponse(['success' => true, 'message' => 'Election updated successfully.']);
@@ -85,9 +90,9 @@ if ($action === 'create' || $action === 'update') {
         $electionId = generateUniqueCode($pdo, 'elections', 'election_id', 'SNUGM-EL' . academicYearShort($academicYear));
         $pdo->beginTransaction();
         $pdo->prepare(
-            'INSERT INTO elections (election_id, election_name, election_year, academic_year, description, start_date, end_date, status, created_by)
-             VALUES (?,?,?,?,?,?,?,"Draft",?)'
-        )->execute([$electionId, $name, $year, $academicYear, $desc, $start, $end, currentUserId()]);
+            'INSERT INTO elections (election_id, election_name, election_year, academic_year, description, start_date, start_time, end_date, end_time, status, created_by)
+             VALUES (?,?,?,?,?,?,?,?,?,"Draft",?)'
+        )->execute([$electionId, $name, $year, $academicYear, $desc, $start, $startTime, $end, $endTime, currentUserId()]);
         $newId = (int) $pdo->lastInsertId();
         // Start with every active position assigned; they can be changed on the Manage page.
         $pdo->prepare("INSERT INTO election_positions (election_id, position_id) SELECT ?, id FROM positions WHERE status = 'Active'")->execute([$newId]);
@@ -108,18 +113,51 @@ if ($action === 'set_status') {
     if (!in_array($newStatus, ['Draft', 'Active', 'Closed', 'Cancelled'], true)) {
         jsonResponse(['success' => false, 'message' => 'Invalid status.'], 422);
     }
-    $stmt = $pdo->prepare('SELECT election_name, start_date, end_date FROM elections WHERE id = ?');
+    $stmt = $pdo->prepare('SELECT election_name, start_date, start_time, end_date, end_time FROM elections WHERE id = ?');
     $stmt->execute([$id]);
     $e = $stmt->fetch();
     if (!$e) jsonResponse(['success' => false, 'message' => 'Election not found.'], 404);
 
-    // "Active" means "activate": from now on the dates decide Scheduled / Active / Closed.
-    $final = $newStatus === 'Active' ? electionStatusFromDates($e['start_date'], $e['end_date']) : $newStatus;
+    // "Active" means "activate": from now on the date + time decide Scheduled / Active / Closed.
+    $final = $newStatus === 'Active' ? electionStatusAt(electionStartAt($e), electionEndAt($e)) : $newStatus;
     $pdo->prepare('UPDATE elections SET status = ? WHERE id = ?')->execute([$final, $id]);
     logActivity($pdo, currentUserId(), 'Election Status Changed', "{$e['election_name']} -> {$final}");
     jsonResponse(['success' => true, 'message' => "Election status is now {$final}."]);
 }
 
+
+// Extend Time: a later closing time. Works while voting runs and right after it closed (it opens again until the new time).
+if ($action === 'extend') {
+    $id = (int) ($_POST['id'] ?? 0);
+    $stmt = $pdo->prepare('SELECT election_name, status, start_date, start_time, end_date, end_time FROM elections WHERE id = ?');
+    $stmt->execute([$id]);
+    $e = $stmt->fetch();
+    if (!$e) jsonResponse(['success' => false, 'message' => 'Election not found.'], 404);
+    if (in_array($e['status'], ['Draft', 'Cancelled'], true)) {
+        jsonResponse(['success' => false, 'message' => 'A ' . $e['status'] . ' election cannot be extended. Edit or activate it instead.'], 422);
+    }
+    $oldEnd = electionEndAt($e);
+    $minutes = (int) ($_POST['minutes'] ?? 0);
+    if ($minutes > 0) {
+        if (!in_array($minutes, [15, 30, 60, 120], true)) jsonResponse(['success' => false, 'message' => 'Choose 15, 30, 60 or 120 minutes.'], 422);
+        // From the old closing time, or from now when it has already closed.
+        $base = max(strtotime($oldEnd), time());
+        $newEnd = date('Y-m-d H:i:00', $base + $minutes * 60);
+    } else {
+        $d = (string) ($_POST['end_date'] ?? '');
+        $t = normalizeTime((string) ($_POST['end_time'] ?? ''));
+        if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $d) || !$t) jsonResponse(['success' => false, 'message' => 'Choose the new end date and end time.'], 422);
+        $newEnd = "$d $t";
+    }
+    if ($newEnd <= date('Y-m-d H:i:s')) jsonResponse(['success' => false, 'message' => 'The new end time must be later than now.'], 422);
+    if ($newEnd <= $oldEnd) jsonResponse(['success' => false, 'message' => 'The new end time must be later than the current end (' . substr($oldEnd, 0, 16) . ').'], 422);
+    if (substr($newEnd, 0, 10) > electionMaxDate()) jsonResponse(['success' => false, 'message' => 'Election dates cannot be scheduled too far in the future.'], 422);
+    $status = electionStatusAt(electionStartAt($e), $newEnd);
+    $pdo->prepare('UPDATE elections SET end_date = ?, end_time = ?, status = ? WHERE id = ?')
+        ->execute([substr($newEnd, 0, 10), substr($newEnd, 11), $status, $id]);
+    logActivity($pdo, currentUserId(), 'Election Time Extended', "{$e['election_name']}: end " . substr($oldEnd, 0, 16) . ' -> ' . substr($newEnd, 0, 16));
+    jsonResponse(['success' => true, 'message' => 'Voting now closes on ' . date('d M Y', strtotime($newEnd)) . ' at ' . substr($newEnd, 11, 5) . '. Status: ' . $status . '.']);
+}
 
 if ($action === 'assign_positions') {
     $id = (int) ($_POST['id'] ?? 0);

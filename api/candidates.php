@@ -15,14 +15,13 @@ $action = $_GET['action'] ?? $_POST['action'] ?? 'list';
 if ($action === 'list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     $rows = $pdo->query(
         "SELECT cd.id, cd.candidate_id, st.student_id AS student_code, st.voter_id, su.phone, cd.candidate_name, cd.gender, cd.position, cd.platform, cd.candidate_profile, cd.status, cd.photo, cd.student_id, cd.election_id, cd.position_id,
-                c.name AS class_name, sec.name AS section_name, cd.class_id, cd.section_id,
-                e.election_name, pos.name AS position_name, COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label, COALESCE(sm.name, '-') AS semester
+                c.name AS class_name, cd.class_id,
+                e.election_name, pos.name AS position_name, COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label
          FROM candidates cd
          JOIN students st ON st.id = cd.student_id
          LEFT JOIN users su ON su.id = st.user_id
-         LEFT JOIN batches b ON b.id = st.batch_id LEFT JOIN semesters sm ON sm.id = b.semester_id
+         LEFT JOIN batches b ON b.id = st.batch_id
          JOIN classes c ON c.id = cd.class_id
-         JOIN sections sec ON sec.id = cd.section_id
          JOIN elections e ON e.id = cd.election_id
          JOIN positions pos ON pos.id = cd.position_id
          ORDER BY cd.created_at DESC"
@@ -33,11 +32,10 @@ if ($action === 'list' && $_SERVER['REQUEST_METHOD'] === 'GET') {
 if ($action === 'lookup' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     $code = trim($_GET['student_code'] ?? '');
     $stmt = $pdo->prepare(
-        "SELECT s.id, s.student_id, s.student_name, s.gender, s.class_id, s.section_id, s.photo, s.status,
-                c.name AS class_name, sec.name AS section_name, COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label, COALESCE(sm.name, '-') AS semester
-, u.phone
-         FROM students s JOIN classes c ON c.id = s.class_id JOIN sections sec ON sec.id = s.section_id
-         LEFT JOIN batches b ON b.id = s.batch_id LEFT JOIN semesters sm ON sm.id = b.semester_id
+        "SELECT s.id, s.student_id, s.student_name, s.gender, s.class_id, s.status,
+                c.name AS class_name, COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label, u.phone
+         FROM students s JOIN classes c ON c.id = s.class_id
+         LEFT JOIN batches b ON b.id = s.batch_id
          LEFT JOIN users u ON u.id = s.user_id
          WHERE s.student_id = ?"
     );
@@ -71,9 +69,8 @@ if ($action === 'positions' && $_SERVER['REQUEST_METHOD'] === 'GET') {
 
 if ($action === 'students' && $_SERVER['REQUEST_METHOD'] === 'GET') {
     $rows = $pdo->query(
-        "SELECT s.id, s.student_id, s.student_name, s.gender, s.class_id, s.section_id, s.photo,
-                c.name AS class_name, sec.name AS section_name
-         FROM students s JOIN classes c ON c.id=s.class_id JOIN sections sec ON sec.id=s.section_id
+        "SELECT s.id, s.student_id, s.student_name, s.gender, s.class_id, c.name AS class_name
+         FROM students s JOIN classes c ON c.id=s.class_id
          WHERE s.status = 'Active' ORDER BY s.student_name"
     )->fetchAll();
     jsonResponse(['data' => $rows]);
@@ -109,7 +106,6 @@ if ($action === 'create' || $action === 'update') {
     $gender = $_POST['gender'] ?? '';
     $formName = trim($_POST['candidate_name'] ?? '');
     $formClassId = (int) ($_POST['class_id'] ?? 0);
-    $formSectionId = (int) ($_POST['section_id'] ?? 0);
 
     if (!$studentId || !$electionId || !$positionId) {
         jsonResponse(['success' => false, 'message' => 'Please enter a valid Student ID and choose an election and a position.'], 422);
@@ -152,10 +148,10 @@ if ($action === 'create' || $action === 'update') {
     // Candidate details default to the student's record but can be edited.
     $candidateName = $formName !== '' ? $formName : $student['student_name'];
     $candClassId = $formClassId ?: (int) $student['class_id'];
-    $candSectionId = $formSectionId ?: (int) $student['section_id'];
-
-    if (!classHasStream($pdo, $candClassId, $candSectionId)) {
-        jsonResponse(['success' => false, 'message' => 'The selected Department does not belong to the selected Faculty.'], 422);
+    $fc = $pdo->prepare('SELECT COUNT(*) FROM classes WHERE id = ?');
+    $fc->execute([$candClassId]);
+    if (!(int) $fc->fetchColumn()) {
+        jsonResponse(['success' => false, 'message' => 'Please select a valid Faculty.'], 422);
     }
 
     try {
@@ -181,8 +177,8 @@ if ($action === 'create' || $action === 'update') {
         }
 
         if ($id > 0) {
-            $sql = 'UPDATE candidates SET candidate_name=?, gender=?, class_id=?, section_id=?, position_id=?, position=?, status=?, platform=?, candidate_profile=?';
-            $params = [$candidateName, $gender, $candClassId, $candSectionId, $positionId, $positionName, $status, $platform, $profile];
+            $sql = 'UPDATE candidates SET candidate_name=?, gender=?, class_id=?, position_id=?, position=?, status=?, platform=?, candidate_profile=?';
+            $params = [$candidateName, $gender, $candClassId, $positionId, $positionName, $status, $platform, $profile];
             if ($photoFilename) { $sql .= ', photo=?'; $params[] = $photoFilename; }
             $sql .= ' WHERE id=?';
             $params[] = $id;
@@ -194,12 +190,12 @@ if ($action === 'create' || $action === 'update') {
 
             $pdo->beginTransaction();
             $insert = $pdo->prepare(
-                'INSERT INTO candidates (candidate_id, student_id, election_id, position_id, position, candidate_name, gender, class_id, section_id, photo, candidate_profile, platform, status)
-                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
+                'INSERT INTO candidates (candidate_id, student_id, election_id, position_id, position, candidate_name, gender, class_id, photo, candidate_profile, platform, status)
+                 VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
             );
             $insert->execute([
                 $candidateId, $studentId, $electionId, $positionId, $positionName, $candidateName, $gender,
-                $candClassId, $candSectionId, $photoFilename, $profile, $platform, $status,
+                $candClassId, $photoFilename, $profile, $platform, $status,
             ]);
 
             $pdo->commit();

@@ -71,11 +71,14 @@ try { $smsRows = $pdo->query('SELECT phone, message, mode, status, error, create
 <div class="card rounded-4 mt-3">
     <div class="card-body">
         <h6 class="fw-bold mb-1"><i class="bi bi-phone"></i> SMS Service (Hormuud)</h6>
-        <p class="text-muted small mb-2">Sign Up and Forgot Password codes are sent by SMS to the student's 61 / 77 number. Settings are in <code>config/sms.php</code>.</p>
+        <p class="text-muted small mb-2">Sign Up and Forgot Password codes are sent by SMS to the student's telephone number. Settings are in <code>config/sms.php</code>.</p>
         <div class="mb-3">
             <?php if (smsMode() === 'test'): ?>
                 <span class="badge bg-warning text-dark"><i class="bi bi-flask"></i> Test mode</span>
-                <span class="small text-muted ms-1">No real SMS is sent. Every code appears in the <strong>SMS Test Outbox</strong> below. Set <code>SMS_MODE</code> to <code>'gateway'</code> once you have an SMS gateway.</span>
+                <span class="small text-muted ms-1">No real SMS is sent. Every code appears in the <strong>SMS Test Outbox</strong> below. Put your Hormuud API username, API PASSWORD and approved Sender ID in <code>config/sms.php</code> and set <code>SMS_MODE</code> to <code>'hormuud'</code>.</span>
+            <?php elseif (smsMode() === 'hormuud'): ?>
+                <span class="badge bg-success"><i class="bi bi-check-circle"></i> Hormuud SMS API</span>
+                <span class="small text-muted ms-1">Real SMS are sent through <strong>smsapi.hormuud.com</strong> &middot; Sender ID <strong><?= e(SMS_SENDER_ID) ?></strong> &middot; API user <strong><?= e(HORMUUD_API_USERNAME !== '' ? HORMUUD_API_USERNAME : 'not set') ?></strong>.</span>
             <?php else: ?>
                 <span class="badge bg-success"><i class="bi bi-check-circle"></i> Gateway mode</span>
                 <span class="small text-muted ms-1">Real SMS are sent through <strong><?= e(parse_url(SMS_GATEWAY_URL, PHP_URL_HOST) ?: 'the gateway') ?></strong>.</span>
@@ -85,7 +88,7 @@ try { $smsRows = $pdo->query('SELECT phone, message, mode, status, error, create
         <form id="smsTestForm" class="row g-2 align-items-end" style="max-width:560px;">
             <div class="col-8">
                 <label class="form-label small">Send a test SMS to</label>
-                <input type="tel" name="to" class="form-control" placeholder="0615837586" maxlength="16" inputmode="tel" required>
+                <input type="tel" name="to" class="form-control" placeholder="Telephone number" maxlength="16" inputmode="tel" required>
             </div>
             <div class="col-4"><button class="btn btn-outline-primary w-100" id="btnTestSms"><i class="bi bi-send"></i> Send Test SMS</button></div>
         </form>
@@ -103,7 +106,7 @@ try { $smsRows = $pdo->query('SELECT phone, message, mode, status, error, create
                         <td class="text-nowrap"><?= e(date('d M H:i:s', strtotime($r['created_at']))) ?></td>
                         <td class="text-nowrap"><?= e(formatPhone($r['phone'])) ?></td>
                         <td><?= e($r['message']) ?></td>
-                        <td><span class="badge <?= $r['status'] === 'Sent' ? 'bg-success' : ($r['status'] === 'Failed' ? 'bg-danger' : 'bg-warning text-dark') ?>" title="<?= e((string) $r['error']) ?>"><?= e($r['status']) ?></span></td>
+                        <td><span class="badge <?= $r['status'] === 'Sent' ? 'bg-success' : ($r['status'] === 'Failed' ? 'bg-danger' : 'bg-warning text-dark') ?>"><?= e($r['status']) ?></span><?php if ($r['error']): ?><div class="text-danger" style="font-size:11px;max-width:260px"><?= e($r['error']) ?></div><?php endif; ?></td>
                     </tr>
                 <?php endforeach; ?>
                 </tbody>

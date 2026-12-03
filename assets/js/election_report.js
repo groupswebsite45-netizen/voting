@@ -179,7 +179,7 @@ window.SJSElectionReport = (function () {
         header(s, 5, "Faculty Voting Participation", `${VOT} students voted — each faculty's share of all voters`);
         box(s, 0.6, 2.05, 4.6, 4.7, WHITE, { line: LINE, shadow: true });
         const cols = [NAVY, BLUE, SKY, GOLD, GREEN, "7E57C2", "26A69A"];
-        s.addChart(pptx.ChartType.doughnut, [{ name: "Voters", labels: F.map(f => f.name), values: F.map(f => f.voted) }],
+        s.addChart(pptx.ChartType.doughnut, [{ name: "Voters", labels: F.map(f => f.code), values: F.map(f => f.voted) }],
             { x: 0.75, y: 2.2, w: 4.3, h: 4.4, holeSize: 62, chartColors: cols.slice(0, F.length), showLegend: false, showValue: false, showPercent: false, dataBorder: { pt: 1, color: WHITE } });
         txt(s, 1.9, 3.85, 2.0, 0.8, String(VOT), { fontSize: 48, bold: true, color: NAVY, fontFace: HEAD, align: "center" });
         txt(s, 1.9, 4.65, 2.0, 0.3, "students voted", { fontSize: 12, color: MUTED, align: "center" });

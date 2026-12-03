@@ -9,7 +9,7 @@
             </div>
             <div class="footer-col footer-center">
                 <span>Version 1.0.0</span>
-                <span>Developed by Najiib</span>
+                <span>Developed By <strong>SCIENCE-BATCH04</strong></span>
             </div>
             <div class="footer-col footer-right">
                 <span class="footer-status"><span class="status-dot"></span> System Status: <strong>Online</strong></span>

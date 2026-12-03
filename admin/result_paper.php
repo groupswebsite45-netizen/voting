@@ -1,6 +1,6 @@
 <?php
 require_once __DIR__ . '/../config/config.php';
-requireRole('admin'); // voting results: Social Affairs Officer only
+requireStaff(); // voting results: Social Affairs Officer and Chairperson
 
 $elections = $pdo->query('SELECT id, election_id, election_name, status FROM elections ORDER BY created_at DESC, id DESC')->fetchAll();
 $electionPk = (int) ($_GET['election_id'] ?? 0);
@@ -24,7 +24,7 @@ if ($election) {
 
     $stmt = $pdo->prepare(
         "SELECT c.id, c.code AS code, c.name,
-                (SELECT COUNT(*) FROM class_sections cs WHERE cs.class_id = c.id) AS streams,
+                (SELECT COUNT(*) FROM batches b WHERE b.class_id = c.id) AS streams,
                 (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id AND s.status = 'Active') AS students,
                 (SELECT COUNT(*) FROM students s WHERE s.class_id = c.id AND s.status = 'Active'
                     AND EXISTS (SELECT 1 FROM attendance a WHERE a.student_id = s.id AND a.status = 'Present' AND a.attendance_date BETWEEN ? AND ?)) AS present,
@@ -55,18 +55,17 @@ if ($election) {
     $totals['vote_rate'] = $totals['students'] ? round($totals['voted'] / $totals['students'] * 100, 2) : 0;
     $totals['present_not_voted_pct'] = $totals['present'] ? round($totals['present_not_voted'] / $totals['present'] * 100, 2) : 0;
 
-    // Department level: every class + stream that exists in class_sections.
+    // Batch level: every batch of every faculty (the array keeps the name "streams").
     $stmt = $pdo->prepare(
-        "SELECT c.name AS class_name, c.code AS class_code, sec.name AS stream,
+        "SELECT c.name AS class_name, c.code AS class_code, CONCAT(b.code, ' - ', b.name) AS stream,
                 COUNT(s.id) AS students,
                 COALESCE(SUM(EXISTS (SELECT 1 FROM attendance a WHERE a.student_id = s.id AND a.status = 'Present' AND a.attendance_date BETWEEN ? AND ?)), 0) AS present,
                 COALESCE(SUM(EXISTS (SELECT 1 FROM votes v WHERE v.student_id = s.id AND v.election_id = ?)), 0) AS voted
-         FROM class_sections cs
-         JOIN classes c ON c.id = cs.class_id
-         JOIN sections sec ON sec.id = cs.section_id
-         LEFT JOIN students s ON s.class_id = cs.class_id AND s.section_id = cs.section_id AND s.status = 'Active'
-         GROUP BY cs.class_id, cs.section_id, c.name, sec.name
-         ORDER BY c.id, sec.name"
+         FROM batches b
+         JOIN classes c ON c.id = b.class_id
+         LEFT JOIN students s ON s.batch_id = b.id AND s.status = 'Active'
+         GROUP BY b.id, b.code, b.name, b.batch_number, c.id, c.name, c.code
+         ORDER BY c.id, b.batch_number"
     );
     $stmt->execute([$winFrom, $winTo, $election['id']]);
     $streams = $stmt->fetchAll();
@@ -79,7 +78,7 @@ if ($election) {
     }
     unset($st);
 
-    // Gender level: the real students.gender value (Male / Female).
+    // Gender level: the students.gender value (Male / Female).
     $stmt = $pdo->prepare(
         "SELECT s.gender,
                 COUNT(*) AS students,
@@ -209,13 +208,13 @@ require __DIR__ . '/../includes/results_nav.php';
             <div><span>Election Name</span><strong><?= e($e['election_name']) ?></strong></div>
             <div><span>Status</span><strong><?= e(strtoupper($e['status'])) ?></strong></div>
             <div><span>Academic Year</span><strong><?= e($e['academic_year']) ?></strong></div>
-            <div><span>Start Date</span><strong><?= e($fmt($e['start_date'])) ?></strong></div>
-            <div><span>End Date</span><strong><?= e($fmt($e['end_date'])) ?></strong></div>
+            <div><span>Start</span><strong><?= e($fmt($e['start_date'])) ?>, <?= e(substr($e['start_time'], 0, 5)) ?></strong></div>
+            <div><span>End</span><strong><?= e($fmt($e['end_date'])) ?>, <?= e(substr($e['end_time'], 0, 5)) ?></strong></div>
         </div>
 
         <div class="rp-stats">
             <?php foreach ([
-                ['Students', $t['students']], ['Faculties', count($report['classes'])], ['Departments', $t['streams']],
+                ['Students', $t['students']], ['Faculties', count($report['classes'])], ['Batches', $t['streams']],
                 ['Positions', $report['positionCount']], ['Candidates', $report['candidateCount']], ['Registered Voters', $t['students']],
                 ['Present', $t['present']], ['Absent', $t['absent']], ['Voted', $t['voted']], ['Did Not Vote', $t['not_voted']],
             ] as [$label, $value]): ?>
@@ -227,9 +226,9 @@ require __DIR__ . '/../includes/results_nav.php';
 
     <!-- 1. School, class & stream statistics -->
     <section class="rp-section">
-        <h3>1. School, Faculty &amp; Department Statistics</h3>
+        <h3>1. School &amp; Faculty Statistics</h3>
         <div class="table-responsive"><table class="table table-bordered rp-table" id="tblClasses">
-            <thead><tr><th>Faculty Code</th><th>Faculty Name</th><th>Departments</th><th>Students</th><th>Present</th><th>Absent</th><th>Voted</th><th>Did Not Vote</th></tr></thead>
+            <thead><tr><th>Faculty Code</th><th>Faculty Name</th><th>Batches</th><th>Students</th><th>Present</th><th>Absent</th><th>Voted</th><th>Did Not Vote</th></tr></thead>
             <tbody>
             <?php foreach ($report['classes'] as $c): ?>
                 <tr><td><?= e($c['code']) ?></td><td><?= e($c['name']) ?></td><td><?= $c['streams'] ?></td><td><?= $c['students'] ?></td><td><?= $c['present'] ?></td><td><?= $c['absent'] ?></td><td><?= $c['voted'] ?></td><td><?= $c['not_voted'] ?></td></tr>
@@ -298,12 +297,12 @@ require __DIR__ . '/../includes/results_nav.php';
 
     <!-- 5. Statistics + certification -->
     <section class="rp-section">
-        <h3>5. Election Statistics &amp; Certification</h3>
+        <h3>5. Election Statistics</h3>
         <div class="table-responsive"><table class="table table-bordered rp-table">
             <thead><tr><th>Statistic</th><th>Value</th></tr></thead>
             <tbody>
             <?php foreach ([
-                ['Total Students', $t['students']], ['Total Faculties', count($report['classes'])], ['Total Departments', $t['streams']],
+                ['Total Students', $t['students']], ['Total Faculties', count($report['classes'])], ['Total Batches', $t['streams']],
                 ['Total Registered Voters', $t['students']], ['Total Present (election period)', $t['present']], ['Total Absent (election period)', $t['absent']],
                 ['Total Students Who Voted', $t['voted']], ['Total Students Who Did Not Vote', $t['not_voted']],
                 ['Overall Attendance Rate', $pct($t['att_rate'])], ['Overall Voting Participation Rate', $pct($t['vote_rate'])],
@@ -314,17 +313,7 @@ require __DIR__ . '/../includes/results_nav.php';
             </tbody>
         </table></div>
 
-        <p class="rp-note mt-3">The undersigned confirm that the results shown have been reviewed against the authorized election records before this document is signed, stamped, archived, or displayed.</p>
-        <div class="table-responsive"><table class="table table-bordered rp-table rp-sign">
-            <thead><tr><th style="width:44px">#</th><th>Full Name</th><th>Position</th><th>Signature</th><th>Date</th></tr></thead>
-            <tbody>
-                <?php foreach ($report['signers'] as $i => $sg): ?>
-                <tr style="height:46px"><td><?= $i + 1 ?></td><td><?= e($sg['name']) ?></td><td><?= e($sg['position']) ?></td><td></td><td class="rp-date"></td></tr>
-                <?php endforeach; ?>
-            </tbody>
-        </table></div>
-        <div class="text-end my-3"><?php if (is_file(BASE_PATH . '/img/stamp.jpeg')): ?><img src="<?= e(BASE_URL) ?>/img/stamp.jpeg" alt="Official stamp" style="width:340px;max-width:100%;mix-blend-mode:multiply;"><?php else: ?><div style="display:inline-block;width:340px;max-width:100%;height:110px;border:2px dashed #9aa5b1;border-radius:10px;color:#9aa5b1;line-height:106px;text-align:center;">Official stamp</div><?php endif; ?></div>
-        <p class="rp-note mb-0">Document: Official Election Result Paper &middot; Election ID: <?= e($e['election_id']) ?> &middot; Generated: <span id="rpGenerated"></span></p>
+        <p class="rp-note mt-3 mb-0">Document: Official Election Result Paper &middot; Election ID: <?= e($e['election_id']) ?> &middot; Generated: <span id="rpGenerated"></span></p>
     </section>
 </div>
 
@@ -335,18 +324,17 @@ $extraScripts = '<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspd
 const REPORT = ' . json_encode($report) . ';
 const SCHOOL_NAME = ' . json_encode($schoolName) . ';
 const SCHOOL_LOGO = ' . json_encode($schoolLogoUrl) . ';
-const STAMP_URL = ' . json_encode(BASE_URL . '/img/stamp.jpeg') . ';
 document.getElementById("rpGenerated").textContent = new Date().toLocaleString();
 // The certification Date column is filled automatically with the day the paper is printed or downloaded.
 const todayLong = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
-const fillSignDates = () => { document.querySelectorAll(".rp-date").forEach(el => { el.textContent = todayLong(); }); document.getElementById("rpGenerated").textContent = new Date().toLocaleString(); };
+const fillSignDates = () => { document.getElementById("rpGenerated").textContent = new Date().toLocaleString(); };
 fillSignDates();
 window.addEventListener("beforeprint", fillSignDates);
 
 const GREEN = "#1e7e34", MINT = "#14B86A", RED = "#dc3545", GRAY = "#adb5bd";
 const charts = {};
 const common = { animation: false, responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } };
-const names = REPORT.classes.map(c => c.name);
+const names = REPORT.classes.map(c => c.code || c.name);   // charts show the faculty code (ECO, SC, ...)
 
 charts.class = new Chart(document.getElementById("chClass"), { type: "bar", data: { labels: names, datasets: [{ label: "Students", data: REPORT.classes.map(c => c.students), backgroundColor: GREEN, borderRadius: 4 }] }, options: common });
 charts.attendance = new Chart(document.getElementById("chAttendance"), { type: "bar", data: { labels: names, datasets: [
@@ -413,7 +401,7 @@ async function downloadPdf() {
         doc.setFontSize(13); doc.setTextColor(60); doc.text(E.election_name, W / 2, y, { align: "center" }); y += 8;
         table(["Field", "Value"], [["Election ID", E.election_id], ["Election Name", E.election_name], ["Status", E.status.toUpperCase()], ["Academic Year", E.academic_year], ["Start Date", fmtLong(E.start_date)], ["End Date", fmtLong(E.end_date)]]);
         heading("Key Election Statistics", 11);
-        table(["Students", "Faculties", "Departments", "Positions", "Candidates", "Present", "Absent", "Voted", "Did Not Vote"],
+        table(["Students", "Faculties", "Batches", "Positions", "Candidates", "Present", "Absent", "Voted", "Did Not Vote"],
             [[T.students, REPORT.classes.length, T.streams, REPORT.positionCount, REPORT.candidateCount, T.present, T.absent, T.voted, T.not_voted]]);
         para("All figures on this paper are generated directly from the voting database. Individual ballot choices are never shown.");
 
@@ -485,7 +473,7 @@ async function downloadPdf() {
         };
         const rate = (a, b) => b ? (a / b * 100) : 0;
         const CL = REPORT.classes, ST = REPORT.streams, GN = REPORT.genders;
-        const cn = CL.map(c => c.name);
+        const cn = CL.map(c => c.code || c.name);   // chart labels: faculty code
         const best = (arr, key) => arr.reduce((m, x) => (x[key] > m[key] ? x : m), arr[0]);
         const worst = (arr, key) => arr.reduce((m, x) => (x[key] < m[key] ? x : m), arr[0]);
         const sLabel = s => s.stream;
@@ -495,9 +483,9 @@ async function downloadPdf() {
         [["classes", CL], ["streams", ST], ["genders", GN]].forEach(([nm, arr]) => ["students", "present", "voted"].forEach(k => { if (sumOf(arr, k) !== T[k]) console.warn("Result paper: " + nm + " " + k + " does not reconcile with the school total", sumOf(arr, k), T[k]); }));
 
         newPage();
-        // 1 ----- School, Faculty & Department Statistics
-        heading("1. School, Faculty & Department Statistics");
-        compactTable(["Code", "Faculty", "Departments", "Students", "Present", "Absent", "Voted", "Did Not Vote"],
+        // 1 ----- School & Faculty Statistics
+        heading("1. School & Faculty Statistics");
+        compactTable(["Code", "Faculty", "Batches", "Students", "Present", "Absent", "Voted", "Did Not Vote"],
             [...CL.map(c => [c.code, c.name, c.streams, c.students, c.present, c.absent, c.voted, c.not_voted]), ["TOTAL", "All Faculties", T.streams, T.students, T.present, T.absent, T.voted, T.not_voted]], { totalRow: true });
 
         // 2 ----- Election-Period Attendance
@@ -539,14 +527,14 @@ async function downloadPdf() {
                 : bVote.name + " recorded the highest voting participation (" + pct(bVote.vote_rate) + "), while " + wVote.name + " recorded the lowest (" + pct(wVote.vote_rate) + "). ") +
             T.present_not_voted + " students who were present did not vote.");
 
-        sub("Voter Participation by Department");
-        compactTable(["Faculty", "Department", "Registered", "Present", "Absent", "Voted", "Did Not Vote", "Voting Rate", "Attendance Rate"],
+        sub("Voter Participation by Batch");
+        compactTable(["Faculty", "Batch", "Registered", "Present", "Absent", "Voted", "Did Not Vote", "Voting Rate", "Attendance Rate"],
             ST.map(x => [x.class_name, x.stream, x.students, x.present, x.absent, x.voted, x.not_voted, pct(x.vote_rate), pct(x.att_rate)]), { font: 7.8, pad: 1.05 });
-        chartRow([{ check: [...ST.map(x => x.voted), ...ST.map(x => x.not_voted)], cfg: { type: "bar", title: "Voting Participation by Department", data: { labels: ST.map(sLabel), datasets: [
+        chartRow([{ check: [...ST.map(x => x.voted), ...ST.map(x => x.not_voted)], cfg: { type: "bar", title: "Voting Participation by Batch", data: { labels: ST.map(sLabel), datasets: [
             { label: "Voted", data: ST.map(x => x.voted), backgroundColor: rgb(MN) }, { label: "Did Not Vote", data: ST.map(x => x.not_voted), backgroundColor: rgb(GY) }] }, options: { font: { size: 13 } } } }], 66);
         const bSt = best(ST, "vote_rate"), wSt = worst(ST, "vote_rate");
-        analysis("Department Summary: " + ST.length + " departments are registered. " + (T.voted === 0 ? "No votes have been recorded yet, so no department ranking is shown."
-            : bSt.vote_rate === wSt.vote_rate ? "All departments recorded the same voting rate (" + pct(bSt.vote_rate) + ")."
+        analysis("Batch Summary: " + ST.length + " batches are registered. " + (T.voted === 0 ? "No votes have been recorded yet, so no batch ranking is shown."
+            : bSt.vote_rate === wSt.vote_rate ? "All batches recorded the same voting rate (" + pct(bSt.vote_rate) + ")."
             : bSt.class_name + " " + bSt.stream + " had the highest voting rate (" + pct(bSt.vote_rate) + ", " + bSt.voted + " of " + bSt.students + "), and " +
               wSt.class_name + " " + wSt.stream + " the lowest (" + pct(wSt.vote_rate) + ", " + wSt.voted + " of " + wSt.students + ")."));
 
@@ -579,26 +567,16 @@ async function downloadPdf() {
             chartRow(grp.map(p => ({ check: p.candidates.map(c => c.votes), cfg: posChart(p) })), 40);
         }
 
-        // 6 ----- Election Statistics & Certification
-        newPage(); heading("6. Election Statistics & Certification");
-        const stats = [["Total Students", T.students], ["Total Faculties", CL.length], ["Total Departments", T.streams], ["Total Registered Voters", T.students],
+        // 6 ----- Election Statistics
+        newPage(); heading("6. Election Statistics");
+        const stats = [["Total Students", T.students], ["Total Faculties", CL.length], ["Total Batches", T.streams], ["Total Registered Voters", T.students],
             ["Total Present (election period)", T.present], ["Total Absent (election period)", T.absent], ["Students Who Voted", T.voted], ["Students Who Did Not Vote", T.not_voted],
             ["Overall Attendance Rate", pct(T.att_rate)], ["Overall Voting Participation Rate", pct(T.vote_rate)], ["Positions Contested", REPORT.positionCount], ["Candidates", REPORT.candidateCount], ["Ballots Recorded", REPORT.ballots]];
         const rows2 = []; const halfN = Math.ceil(stats.length / 2);
         for (let i = 0; i < halfN; i++) rows2.push([stats[i][0], stats[i][1], stats[i + halfN] ? stats[i + halfN][0] : "", stats[i + halfN] ? stats[i + halfN][1] : ""]);
         compactTable(["Statistic", "Value", "Statistic", "Value"], rows2, { cols: { 1: { halign: "right", fontStyle: "bold" }, 3: { halign: "right", fontStyle: "bold" } } });
-        para("The undersigned confirm that the results shown have been reviewed against the authorized election records before this document is signed, stamped, archived, or displayed.");
-        sub("University Elections Commission");
-        compactTable(["#", "Full Name", "Position", "Signature", "Date"],
-            (REPORT.signers || []).map((s, i) => [i + 1, s.name, s.position, "", todayLong()]),
-            { pad: 3.6, totalRow: false, cols: { 0: { cellWidth: 12 }, 3: { cellWidth: 42 }, 4: { cellWidth: 28 } } });
-        // Official stamp (put the image at img/stamp.jpeg); falls back to an empty dashed box if the image cannot be loaded.
-        const stamp = await loadLogo(STAMP_URL);
-        const stampW = 85, stampH = stamp ? stampW * stamp.ratio : 26;
-        ensure(stampH + 6);
-        if (stamp) doc.addImage(stamp.data, "JPEG", W - M - stampW, y, stampW, stampH);
-        else { doc.setDrawColor(140); doc.setLineDashPattern([2, 2], 0); doc.rect(W - M - 60, y, 60, 26); doc.setLineDashPattern([], 0); doc.setFont("helvetica", "normal"); doc.setFontSize(8); doc.setTextColor(120); doc.text("OFFICIAL SCHOOL STAMP", W - M - 30, y + 14, { align: "center" }); }
-        doc.setFont("helvetica", "normal"); doc.setTextColor(70); doc.setFontSize(8.5); doc.text(doc.splitTextToSize("Document: Official Election Result Paper | Election ID: " + E.election_id + " | Generated: " + new Date().toLocaleString(), W - 2 * M - stampW - 6), M, y + 8); y += stampH + 4;
+        doc.setFont("helvetica", "normal"); doc.setTextColor(70); doc.setFontSize(8.5); ensure(10);
+        doc.text("Document: Official Election Result Paper | Election ID: " + E.election_id + " | Generated: " + new Date().toLocaleString(), M, y + 6); y += 10;
 
         const pages = doc.internal.getNumberOfPages();
         for (let i = 1; i <= pages; i++) { doc.setPage(i); doc.setFontSize(8); doc.setTextColor(110); doc.text(E.election_id + " — Official Election Result", M, H - 8); doc.text("Page " + i + " of " + pages, W - M, H - 8, { align: "right" }); SJS.pdfCredit(doc, W, H); }

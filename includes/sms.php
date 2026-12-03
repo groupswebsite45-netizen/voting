@@ -1,16 +1,42 @@
 <?php
 /**
  * SMS sending for Sign Up and Forgot Password codes.
- * Mode and gateway settings come from config/sms.php (see config/sms.example.php).
+ * Mode and credentials come from config/sms.php (see config/sms.example.php).
  *
- *  - test mode: nothing leaves the server; each SMS is stored in the sms_outbox table and
- *    the Social Affairs Officer reads it on Settings -> SMS Test Outbox.
- *  - gateway mode: HTTP POST to the configured SMS gateway; every attempt is also logged.
+ *  - test    : nothing leaves the server; each SMS is stored in sms_outbox and the
+ *              Social Affairs Officer reads it on Settings -> SMS Test Outbox.
+ *  - hormuud : Hormuud SMS API (smsapi.hormuud.com): POST /token (grant_type=password)
+ *              -> Bearer token -> POST /api/SendSMS. Every attempt is also logged in sms_outbox.
+ *  - gateway : generic HTTP POST gateway.
  */
+
+if (!defined('HORMUUD_API_USERNAME')) define('HORMUUD_API_USERNAME', '');
+if (!defined('HORMUUD_API_PASSWORD')) define('HORMUUD_API_PASSWORD', '');
+if (!defined('HORMUUD_API_URL')) define('HORMUUD_API_URL', 'https://smsapi.hormuud.com');
+if (!defined('SMS_GATEWAY_URL')) define('SMS_GATEWAY_URL', '');
+if (!defined('SMS_GATEWAY_TOKEN')) define('SMS_GATEWAY_TOKEN', '');
+
+/** Hormuud API response codes (from the official SMS API documentation). */
+const HORMUUD_CODES = [
+    '200' => 'Success',
+    '201' => 'Authentication failed (check the API username / API PASSWORD)',
+    '203' => 'Invalid Sender ID (it must be approved on business.hormuud.com)',
+    '204' => 'Zero balance (prepaid account) - top up the SMS account',
+    '205' => 'Insufficient balance (prepaid account) - top up the SMS account',
+    '206' => 'The allowed message parts are exceeded (message too long)',
+    '207' => 'Wrong mobile number',
+    '500' => 'Unknown error at Hormuud',
+];
 
 function smsMode(): string
 {
-    return SMS_MODE === 'gateway' ? 'gateway' : 'test';
+    return in_array(SMS_MODE, ['hormuud', 'gateway'], true) ? SMS_MODE : 'test';
+}
+
+/** Human label for the Settings page. */
+function smsModeLabel(): string
+{
+    return ['test' => 'Test mode', 'hormuud' => 'Hormuud SMS API', 'gateway' => 'HTTP gateway'][smsMode()];
 }
 
 /** Reason the last sendSms() failed ('' when it succeeded). */
@@ -23,54 +49,143 @@ function smsLastError(): string
 function sendSms(PDO $pdo, string $phone, string $text): bool
 {
     $GLOBALS['SMS_LAST_ERROR'] = '';
+    $GLOBALS['SMS_LAST_ID'] = null;
     $phone = normalizePhone($phone);
     if (!$phone) {
         $GLOBALS['SMS_LAST_ERROR'] = 'Invalid phone number.';
         return false;
     }
+    $mode = smsMode();
     $ok = true; $status = 'Test';
-    if (smsMode() === 'gateway') {
+    if ($mode === 'hormuud') {
+        $ok = hormuudSend($pdo, $phone, $text);
+        $status = $ok ? 'Sent' : 'Failed';
+    } elseif ($mode === 'gateway') {
         $ok = smsSendGateway('252' . $phone, $text);
         $status = $ok ? 'Sent' : 'Failed';
     }
     try {
-        $pdo->prepare('INSERT INTO sms_outbox (phone, message, mode, status, error) VALUES (?, ?, ?, ?, ?)')
-            ->execute([$phone, $text, smsMode(), $status, $ok ? null : mb_substr(smsLastError(), 0, 255)]);
+        $pdo->prepare('INSERT INTO sms_outbox (phone, message, mode, status, provider_id, error) VALUES (?, ?, ?, ?, ?, ?)')
+            ->execute([$phone, $text, $mode, $status, $GLOBALS['SMS_LAST_ID'], $ok ? null : mb_substr(smsLastError(), 0, 255)]);
     } catch (Throwable $e) {
         error_log('sms_outbox: ' . $e->getMessage());
     }
     return $ok;
 }
 
-/** HTTP POST to the SMS gateway. Adjust field names here if your provider differs. */
+/** Small HTTP helper (curl). Returns [httpCode, body] or [0, error text]. */
+function smsHttp(string $url, string $body, array $headers): array
+{
+    $ch = curl_init($url);
+    curl_setopt_array($ch, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $body,
+        CURLOPT_HTTPHEADER => $headers,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_CONNECTTIMEOUT => 10,
+        CURLOPT_TIMEOUT => 20,
+    ]);
+    $res = curl_exec($ch);
+    $code = (int) curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $err = curl_error($ch);
+    curl_close($ch);
+    return $res === false ? [0, $err] : [$code, (string) $res];
+}
+
+/**
+ * Bearer token for the Hormuud API. Cached in system_settings until shortly before it expires,
+ * so a new token is not requested for every SMS. $fresh = true forces a new one.
+ */
+function hormuudToken(PDO $pdo, bool $fresh = false): ?string
+{
+    if (!$fresh) {
+        $s = $pdo->prepare("SELECT setting_value FROM system_settings WHERE setting_key = 'hormuud_token'");
+        $s->execute();
+        $cached = json_decode((string) $s->fetchColumn(), true);
+        if (!empty($cached['token']) && ($cached['expires'] ?? 0) > time() + 60
+            && ($cached['user'] ?? '') === HORMUUD_API_USERNAME) {
+            return $cached['token'];
+        }
+    }
+    if (HORMUUD_API_USERNAME === '' || HORMUUD_API_PASSWORD === '') {
+        $GLOBALS['SMS_LAST_ERROR'] = 'Hormuud API username / API PASSWORD are not set in config/sms.php.';
+        return null;
+    }
+    [$code, $body] = smsHttp(rtrim(HORMUUD_API_URL, '/') . '/token',
+        http_build_query(['grant_type' => 'password', 'username' => HORMUUD_API_USERNAME, 'password' => HORMUUD_API_PASSWORD]),
+        ['Content-Type: application/x-www-form-urlencoded']);
+    $j = json_decode($body, true);
+    if ($code !== 200 || empty($j['access_token'])) {
+        $GLOBALS['SMS_LAST_ERROR'] = $code === 0
+            ? 'Cannot reach smsapi.hormuud.com: ' . $body
+            : 'Hormuud login failed (HTTP ' . $code . '): ' . mb_substr((string) ($j['error_description'] ?? $j['error'] ?? $body), 0, 150);
+        error_log('hormuudToken: ' . $GLOBALS['SMS_LAST_ERROR']);
+        return null;
+    }
+    $ttl = (int) ($j['expires_in'] ?? 3600);
+    $pdo->prepare("INSERT INTO system_settings (setting_key, setting_value) VALUES ('hormuud_token', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")
+        ->execute([json_encode(['token' => $j['access_token'], 'expires' => time() + max(60, $ttl), 'user' => HORMUUD_API_USERNAME])]);
+    return $j['access_token'];
+}
+
+/** POST /api/SendSMS with the Bearer token (one retry with a new token if it was rejected). */
+function hormuudSend(PDO $pdo, string $phone, string $text, bool $retried = false): bool
+{
+    $token = hormuudToken($pdo, $retried);
+    if (!$token) return false;
+    $payload = json_encode([
+        'refid' => (string) random_int(100000, 999999999),
+        'mobile' => $phone,                 // 61xxxxxxx / 77xxxxxxx, as in the Hormuud sample
+        'message' => $text,
+        'senderid' => SMS_SENDER_ID,
+        'mType' => -1,
+        'eType' => -1,
+        'validity' => 0,
+        'delivery' => 0,
+        'UDH' => '',
+    ]);
+    [$code, $body] = smsHttp(rtrim(HORMUUD_API_URL, '/') . '/api/SendSMS', $payload,
+        ['Content-Type: application/json', 'Authorization: Bearer ' . $token]);
+    if ($code === 0) {
+        $GLOBALS['SMS_LAST_ERROR'] = 'Cannot reach smsapi.hormuud.com: ' . $body;
+        return false;
+    }
+    $j = json_decode($body, true) ?: [];
+    $rc = (string) ($j['ResponseCode'] ?? '');
+    if ($code === 401 || $rc === '201') {
+        if (!$retried) return hormuudSend($pdo, $phone, $text, true);   // token expired / revoked
+    }
+    if ($code === 200 && $rc === '200') {
+        $GLOBALS['SMS_LAST_ID'] = mb_substr((string) ($j['Data']['MessageID'] ?? ''), 0, 64) ?: null;
+        return true;
+    }
+    $GLOBALS['SMS_LAST_ERROR'] = 'Hormuud ' . ($rc !== '' ? $rc : 'HTTP ' . $code) . ': '
+        . (HORMUUD_CODES[$rc] ?? ($j['ResponseMessage'] ?? mb_substr($body, 0, 150)));
+    error_log('hormuudSend: ' . $GLOBALS['SMS_LAST_ERROR']);
+    return false;
+}
+
+/** Generic HTTP POST gateway. Adjust field names here if your provider differs. */
 function smsSendGateway(string $intlPhone, string $text): bool
 {
     if (SMS_GATEWAY_URL === '') {
         $GLOBALS['SMS_LAST_ERROR'] = 'SMS gateway URL is not set in config/sms.php.';
         return false;
     }
-    $headers = "Content-Type: application/x-www-form-urlencoded\r\n";
-    if (SMS_GATEWAY_TOKEN !== '') $headers .= 'Authorization: Bearer ' . SMS_GATEWAY_TOKEN . "\r\n";
-    $ctx = stream_context_create(['http' => [
-        'method' => 'POST', 'header' => $headers, 'timeout' => 15, 'ignore_errors' => true,
-        'content' => http_build_query(['to' => $intlPhone, 'message' => $text, 'sender' => SMS_SENDER_ID]),
-    ]]);
-    $body = @file_get_contents(SMS_GATEWAY_URL, false, $ctx);
-    $code = 0;
-    foreach ($http_response_header ?? [] as $h) {
-        if (preg_match('#^HTTP/\S+\s+(\d{3})#', $h, $m)) $code = (int) $m[1];
-    }
-    if ($body === false || $code < 200 || $code >= 300) {
-        $GLOBALS['SMS_LAST_ERROR'] = 'SMS gateway error' . ($code ? " (HTTP $code)" : '') . ': ' . mb_substr((string) $body, 0, 150);
+    $headers = ['Content-Type: application/x-www-form-urlencoded'];
+    if (SMS_GATEWAY_TOKEN !== '') $headers[] = 'Authorization: Bearer ' . SMS_GATEWAY_TOKEN;
+    [$code, $body] = smsHttp(SMS_GATEWAY_URL, http_build_query(['to' => $intlPhone, 'message' => $text, 'sender' => SMS_SENDER_ID]), $headers);
+    if ($code < 200 || $code >= 300) {
+        $GLOBALS['SMS_LAST_ERROR'] = 'SMS gateway error' . ($code ? " (HTTP $code)" : '') . ': ' . mb_substr($body, 0, 150);
         error_log('sendSms: ' . $GLOBALS['SMS_LAST_ERROR']);
         return false;
     }
     return true;
 }
 
-/** The Somali SMS text around a 6-digit code. */
+/** The Somali SMS text around a 6-digit code (kept short: one SMS part). */
 function otpSmsText(string $purpose, string $otp): string
 {
-    $what = $purpose === 'signup' ? 'hawlgelinta account-kaaga' : 'beddelka password-kaaga';
-    return "SNU-GM: Code-ka {$what} waa {$otp}. Wuxuu dhacayaa " . OTP_MINUTES . " daqiiqo kadib. Qofna ha la wadaagin.";
+    $what = $purpose === 'signup' ? 'xaqiijinta account-kaaga' : 'beddelka password-kaaga';
+    return "Guddiga Doorashada NAJUSGM: Code-ka {$what} waa {$otp}. Wuxuu dhacayaa " . OTP_MINUTES . " daqiiqo kadib. Ha la wadaagin qofna.";
 }

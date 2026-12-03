@@ -4,12 +4,12 @@ requireStaff();
 
 $id = (int) ($_GET['id'] ?? 0);
 $stmt = $pdo->prepare(
-    "SELECT cd.*, st.student_id AS student_code, c.name AS class_name, sec.name AS section_name, pos.name AS position_name,
+    "SELECT cd.*, st.student_id AS student_code, c.name AS class_name, COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label, pos.name AS position_name,
             e.election_name, e.election_year
      FROM candidates cd
      JOIN students st ON st.id = cd.student_id
      JOIN classes c ON c.id = cd.class_id
-     JOIN sections sec ON sec.id = cd.section_id
+     LEFT JOIN batches b ON b.id = st.batch_id
      JOIN positions pos ON pos.id = cd.position_id
      JOIN elections e ON e.id = cd.election_id
      WHERE cd.id = ?"
@@ -123,7 +123,7 @@ $cardLogoUrl = is_file(BASE_PATH . '/img/school_logo.png') ? BASE_URL . '/img/sc
             <div class="idc-row idc-id"><span>Candidate ID</span><strong><?= e($cand['candidate_id']) ?></strong></div>
             <div class="idc-row"><span>Student ID</span><strong><?= e($cand['student_code']) ?></strong></div>
             <div class="idc-row"><span>Faculty</span><strong><?= e($cand['class_name']) ?></strong></div>
-            <div class="idc-row"><span>Department</span><strong><?= e($cand['section_name']) ?></strong></div>
+            <div class="idc-row"><span>Batch</span><strong><?= e($cand['batch_label']) ?></strong></div>
             <div class="idc-row"><span>Gender</span><strong><?= e($cand['gender']) ?></strong></div>
         </div>
 

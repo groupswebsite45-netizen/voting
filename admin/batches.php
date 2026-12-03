@@ -1,5 +1,5 @@
 <?php
-/** Organization → Batches (faculty + department + semester; Batch Number drives the code: 1 -> B1). */
+/** Organization → Batches (each batch belongs to one faculty; Batch Number drives the code: 1 -> B1). */
 require_once __DIR__ . '/../config/config.php';
 requireRole('admin');
 
@@ -15,7 +15,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
     <div class="card-body pt-2">
         <div class="table-responsive">
             <table class="table table-bordered table-striped align-middle w-100" id="orgTable">
-                <thead><tr><th>#</th><th>Batch Number</th><th>Batch Name</th><th>Code</th><th>Faculty</th><th>Department</th><th>Semester</th><th>Students</th><th>Status</th><th class="no-print">Actions</th></tr></thead>
+                <thead><tr><th>#</th><th>Batch Number</th><th>Batch Name</th><th>Code</th><th>Faculty</th><th>Students</th><th>Status</th><th class="no-print">Actions</th></tr></thead>
                 <tbody></tbody>
             </table>
         </div>
@@ -29,11 +29,9 @@ require_once __DIR__ . '/../includes/layout_start.php';
             <div id="formAlert"></div>
             <input type="hidden" name="id" id="f_id">
             <div class="mb-3"><label class="form-label">Faculty</label><select name="faculty_id" id="f_faculty" class="form-select" required></select></div>
-            <div class="mb-3"><label class="form-label">Department</label><select name="department_id" id="f_department" class="form-select" required><option value="">-- Select Faculty first --</option></select></div>
-            <div class="mb-3"><label class="form-label">Semester</label><select name="semester_id" id="f_semester" class="form-select" required></select></div>
             <div class="row g-2">
                 <div class="col-5 mb-3"><label class="form-label">Batch Number</label><input type="number" name="batch_number" id="f_number" class="form-control" min="1" max="9999" required>
-                    <div class="form-text">Code: <strong id="f_codePreview">B?</strong></div></div>
+                    <div class="form-text">Code: <strong id="f_codePreview">B?</strong> (faculty code + batch)</div></div>
                 <div class="col-7 mb-3"><label class="form-label">Batch Name</label><input name="name" id="f_name" class="form-control" placeholder="e.g. Batch 2024" maxlength="30" required></div>
             </div>
             <div class="mb-1" id="f_statusWrap"><label class="form-label">Status</label><select name="status" id="f_status" class="form-select"><option>Active</option><option>Inactive</option><option>Closed</option></select></div>
@@ -48,15 +46,12 @@ const API = SJS.baseUrl + "/api/organization.php";
 const esc = v => { const d = document.createElement("div"); d.textContent = v == null ? "" : v; return d.innerHTML; };
 const modal = () => bootstrap.Modal.getOrCreateInstance(document.getElementById("formModal"));
 const statusColor = { Active: "success", Inactive: "secondary", Closed: "dark" };
-let table, rows = [], lookups = { faculties: [], departments: [], semesters: [] };
+let table, rows = [], lookups = { faculties: [] };
 async function loadLookups() { lookups = await SJS.api(API + "?entity=lookups"); }
-function fillDepartments(facultyId, keepId) {
-    document.getElementById("f_department").innerHTML = `<option value="">${facultyId ? "-- Select Department --" : "-- Select Faculty first --"}</option>` +
-        lookups.departments.filter(d => String(d.faculty_id) === String(facultyId) && (d.status === "Active" || String(d.id) === String(keepId)))
-            .map(d => `<option value="${d.id}">${esc(d.name)} (${esc(d.code)})</option>`).join("");
-}
-document.getElementById("f_faculty").addEventListener("change", e => fillDepartments(e.target.value));
-document.getElementById("f_number").addEventListener("input", e => document.getElementById("f_codePreview").textContent = "B" + (parseInt(e.target.value, 10) || "?"));
+const codePreview = () => { const f = lookups.faculties.find(x => String(x.id) === document.getElementById("f_faculty").value);
+    document.getElementById("f_codePreview").textContent = (f ? f.code + "-" : "") + "B" + (parseInt(document.getElementById("f_number").value, 10) || "?"); };
+document.getElementById("f_number").addEventListener("input", codePreview);
+document.getElementById("f_faculty").addEventListener("change", codePreview);
 async function openForm(id) {
     await loadLookups();
     const r = rows.find(x => String(x.id) === String(id));
@@ -67,14 +62,10 @@ async function openForm(id) {
     document.getElementById("f_statusWrap").hidden = !r;
     document.getElementById("f_faculty").innerHTML = `<option value="">-- Select Faculty --</option>` +
         lookups.faculties.filter(f => f.status === "Active" || (r && String(f.id) === String(r.faculty_id))).map(f => `<option value="${f.id}">${esc(f.name)}</option>`).join("");
-    document.getElementById("f_semester").innerHTML = `<option value="">-- Select Semester --</option>` + lookups.semesters.map(s => `<option value="${s.id}">${esc(s.name)}</option>`).join("");
     document.getElementById("f_id").value = r ? r.id : "";
     document.getElementById("f_faculty").value = r ? r.faculty_id : "";
-    fillDepartments(r ? r.faculty_id : "", r ? r.department_id : null);
-    document.getElementById("f_department").value = r ? r.department_id : "";
-    document.getElementById("f_semester").value = r ? r.semester_id : "";
-    document.getElementById("f_number").value = r ? r.batch_number : lookups.next_batch_number;
-    document.getElementById("f_codePreview").textContent = "B" + (r ? r.batch_number : lookups.next_batch_number);
+    document.getElementById("f_number").value = r ? r.batch_number : "";
+    codePreview();
     document.getElementById("f_name").value = r ? r.name : "";
     document.getElementById("f_status").value = r ? r.status : "Active";
     modal().show();
@@ -97,8 +88,6 @@ $(async function () {
             { data: "name", render: d => esc(d) },
             { data: "code", render: d => `<span class="badge text-bg-secondary">${esc(d)}</span>` },
             { data: "faculty", render: d => esc(d) },
-            { data: "department", render: d => esc(d) },
-            { data: "semester", render: d => esc(d) },
             { data: "students" },
             { data: "status", render: s => `<span class="badge bg-${statusColor[s] || "secondary"}">${s}</span>` },
             { data: null, orderable: false, className: "no-print text-nowrap", render: (d, t, r) =>
@@ -111,7 +100,7 @@ $(async function () {
         const fd = new FormData(this); fd.append("entity", "batch"); fd.append("action", "save");
         const r = await SJS.api(API, { method: "POST", body: fd });
         if (r.success) { modal().hide(); SJS.toast(r.message, "success"); table.ajax.reload(null, false); }
-        else document.getElementById("formAlert").innerHTML = `<div class="alert alert-danger py-2">${esc(r.message)}</div>`;
+        else if (!r.errors) document.getElementById("formAlert").innerHTML = `<div class="alert alert-danger py-2">${esc(r.message)}</div>`;
     });
 });
 </script>';

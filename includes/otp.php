@@ -15,6 +15,36 @@ function maskEmail(string $email): string
     return substr($name, 0, 1) . str_repeat('*', max(2, strlen($name) - 1)) . '@' . $domain;
 }
 
+/** Seconds still to wait before another code may be sent (0 = may send now). */
+function otpWaitSeconds(PDO $pdo, int $userId, string $purpose): int
+{
+    $s = $pdo->prepare('SELECT ' . OTP_RESEND_SECONDS . ' - TIMESTAMPDIFF(SECOND, MAX(created_at), NOW()) FROM password_resets WHERE user_id = ? AND purpose = ?');
+    $s->execute([$userId, $purpose]);
+    $left = $s->fetchColumn();
+    return $left === null ? 0 : max(0, min(OTP_RESEND_SECONDS, (int) $left));
+}
+
+/** The resend link with a live countdown ("Resend Code (0:45)") while the wait is not over. */
+function otpResendButton(int $wait): string
+{
+    $label = $wait > 0 ? 'Resend Code (' . sprintf('%d:%02d', intdiv($wait, 60), $wait % 60) . ')' : 'Resend Code';
+    return '<button type="submit" name="action" value="resend" id="resendBtn" data-wait="' . $wait . '" class="btn btn-link p-0 text-decoration-none"'
+        . ($wait > 0 ? ' disabled' : '') . '>' . $label . '</button>'
+        . '<script>(function () {'
+        . 'var b = document.getElementById("resendBtn"), s = +b.dataset.wait;'
+        . 'if (s <= 0) return;'
+        . 'var t = setInterval(function () { s--;'
+        . ' if (s <= 0) { clearInterval(t); b.disabled = false; b.textContent = "Resend Code"; return; }'
+        . ' b.textContent = "Resend Code (" + Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0") + ")"; }, 1000);'
+        . '})();</script>';
+}
+
+/** "Fadlan sug 45 ilbiriqsi ..." */
+function otpWaitMessage(int $wait): string
+{
+    return 'Fadlan sug ' . $wait . ' ilbiriqsi ka hor intaadan code kale codsan.';
+}
+
 /** True when a code for this user + purpose was sent less than OTP_RESEND_SECONDS ago. */
 function otpTooSoon(PDO $pdo, int $userId, string $purpose): bool
 {
@@ -37,19 +67,19 @@ function otpCreate(PDO $pdo, int $userId, string $purpose): string
 function otpVerify(PDO $pdo, int $userId, string $purpose, string $typed): ?string
 {
     $code = preg_replace('/\D/', '', $typed);
-    if (strlen($code) !== 6) return 'Enter the 6-digit code from the SMS.';
+    if (strlen($code) !== 6) return 'Geli code-ka 6-da god ah ee SMS-ka laguugu soo diray.';
     $s = $pdo->prepare('SELECT id, otp_hash, attempts, (expires_at < NOW()) AS expired FROM password_resets WHERE user_id = ? AND purpose = ? ORDER BY id DESC LIMIT 1');
     $s->execute([$userId, $purpose]);
     $row = $s->fetch();
-    if (!$row || $row['expired']) return 'This code is invalid or has expired. Request a new code.';
+    if (!$row || $row['expired']) return 'Code-kan waa khalad ama wuu dhacay. Codso code cusub.';
     if ((int) $row['attempts'] >= OTP_MAX_ATTEMPTS) {
         $pdo->prepare('DELETE FROM password_resets WHERE id = ?')->execute([$row['id']]);
-        return 'Too many wrong attempts. Request a new code.';
+        return 'Isku dayo badan oo khaldan ayaa la sameeyay. Codso code cusub.';
     }
     if (!password_verify($code, $row['otp_hash'])) {
         $pdo->prepare('UPDATE password_resets SET attempts = attempts + 1 WHERE id = ?')->execute([$row['id']]);
         $left = OTP_MAX_ATTEMPTS - (int) $row['attempts'] - 1;
-        return 'Wrong code. ' . ($left > 0 ? "{$left} attempt(s) left." : 'Request a new code.');
+        return 'Code-ku waa khalad. ' . ($left > 0 ? "{$left} isku day ayaa kuu haray." : 'Codso code cusub.');
     }
     $pdo->prepare('DELETE FROM password_resets WHERE user_id = ? AND purpose = ?')->execute([$userId, $purpose]);
     return null;
@@ -58,13 +88,13 @@ function otpVerify(PDO $pdo, int $userId, string $purpose, string $typed): ?stri
 /** Password rule for Sign Up and reset. Returns the problem, or null when the password is acceptable. */
 function passwordProblem(string $new, string $confirm, array $avoid = []): ?string
 {
-    if (strlen($new) < 8) return 'The password must be at least 8 characters.';
-    if (strlen($new) > 72) return 'The password must be at most 72 characters.';
-    if (!preg_match('/[A-Za-z]/', $new) || !preg_match('/\d/', $new)) return 'The password must contain both letters and numbers.';
+    if (strlen($new) < 8) return 'Password-ku waa inuu ahaadaa ugu yaraan 8 xaraf.';
+    if (strlen($new) > 72) return 'Password-ku waa inuusan ka badnaan 72 xaraf.';
+    if (!preg_match('/[A-Za-z]/', $new) || !preg_match('/\d/', $new)) return 'Password-ku waa inuu ka koobnaadaa xarfo iyo lambarro labadaba.';
     foreach ($avoid as $a) {
-        if ($a !== '' && stripos($new, (string) $a) !== false) return 'The password must not contain your Student ID or Voter ID.';
+        if ($a !== '' && stripos($new, (string) $a) !== false) return 'Password-ku waa inuusan ku jirin Student ID-gaaga ama Voter ID-gaaga.';
     }
-    if ($new !== $confirm) return 'Password and Confirm Password do not match.';
+    if ($new !== $confirm) return 'Password-ka iyo Ku-celinta Password-ka isku mid ma aha.';
     return null;
 }
 
@@ -75,7 +105,7 @@ function emailFrame(string $name, string $body): string
         . '<h2 style="color:#0B8F4D;margin-top:0">Jaamacadda Ummadda Soomaaliyeed &ndash; Faraca Galmudug</h2>'
         . '<p>ASC ' . e($name) . ',</p>'
         . $body
-        . '<p>Mahadsanid,<br>Xafiiska Arrimaha Bulshada (Social Affairs Office)<br>Jaamacadda Ummadda Soomaaliyeed &ndash; Faraca Galmudug</p>' . '</div>';
+        . '<p>Mahadsanid,<br>Guddiga Doorashada NAJUSGM<br>Jaamacadda Ummadda Soomaaliyeed &ndash; Faraca Galmudug</p>' . '</div>';
 }
 
 /** The branded email around a 6-digit code. */

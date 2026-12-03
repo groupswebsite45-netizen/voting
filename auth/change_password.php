@@ -31,7 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $error = 'Current password is incorrect.';
     } elseif ($new === $current) {
         $error = 'The new password must be different from the current one.';
-    } elseif ($problem = passwordProblem($new, $confirm)) {
+    } elseif ($problem = (currentRole() === 'student' ? studentPasswordProblem($new, $confirm) : passwordProblem($new, $confirm))) {
         $error = $problem;
     } else {
         $update = $pdo->prepare('UPDATE users SET password = ?, must_change_password = 0 WHERE id = ?');
@@ -48,6 +48,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $stmt = $pdo->prepare('SELECT phone FROM users WHERE id = ?');
 $stmt->execute([currentUserId()]);
 $hasPhone = (string) $stmt->fetchColumn() !== '';
+$pwAttr = currentRole() === 'student' ? 'inputmode="numeric" pattern="\d{5}" maxlength="5" autocomplete="new-password" placeholder="00000"' : 'minlength="8"';
 $schoolName = getSetting($pdo, 'school_name', 'Somali National University Galmudug Branch');
 ?>
 <!DOCTYPE html>
@@ -94,7 +95,7 @@ $schoolName = getSetting($pdo, 'school_name', 'Somali National University Galmud
                 <label for="new_password">New Password</label>
                 <div class="lp-input-group">
                     <i class="fa-solid fa-key lp-icon"></i>
-                    <input type="password" name="new_password" id="new_password" class="form-control pw-toggle" style="padding-right:42px;" minlength="8" required>
+                    <input type="password" name="new_password" id="new_password" class="form-control pw-toggle" style="padding-right:42px;" <?= $pwAttr ?> required>
                     <button type="button" class="lp-toggle-password" tabindex="-1" aria-label="Show or hide password"><i class="fa-solid fa-eye"></i></button>
                 </div>
             </div>
@@ -103,19 +104,19 @@ $schoolName = getSetting($pdo, 'school_name', 'Somali National University Galmud
                 <label for="confirm_password">Confirm New Password</label>
                 <div class="lp-input-group">
                     <i class="fa-solid fa-key lp-icon"></i>
-                    <input type="password" name="confirm_password" id="confirm_password" class="form-control pw-toggle" style="padding-right:42px;" minlength="8" required>
+                    <input type="password" name="confirm_password" id="confirm_password" class="form-control pw-toggle" style="padding-right:42px;" <?= $pwAttr ?> required>
                     <button type="button" class="lp-toggle-password" tabindex="-1" aria-label="Show or hide password"><i class="fa-solid fa-eye"></i></button>
                 </div>
             </div>
 
             <?php if (!$hasPhone): ?>
             <div class="lp-field">
-                <label for="recovery_phone">Recovery Phone (Hormuud) <span class="text-muted fw-normal">(optional)</span></label>
+                <label for="recovery_phone">Recovery Phone <span class="text-muted fw-normal">(optional)</span></label>
                 <div class="lp-input-group">
                     <i class="fa-solid fa-mobile-screen-button lp-icon"></i>
-                    <input type="tel" name="recovery_phone" id="recovery_phone" class="form-control" placeholder="0615837586" maxlength="16" inputmode="tel" value="<?= e($_POST['recovery_phone'] ?? '') ?>">
+                    <input type="tel" name="recovery_phone" id="recovery_phone" class="form-control" placeholder="Telephone number" maxlength="16" inputmode="tel" value="<?= e($_POST['recovery_phone'] ?? '') ?>">
                 </div>
-                <div class="form-text">Add your 61 / 77 number so you can reset your password with an SMS code if you ever forget it.</div>
+                <div class="form-text">Add your telephone number so you can reset your password with an SMS code if you ever forget it.</div>
             </div>
             <?php endif; ?>
 

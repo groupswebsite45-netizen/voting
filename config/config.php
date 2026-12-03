@@ -3,10 +3,18 @@
  * Application bootstrap: session, error handling, base paths, DB connection.
  */
 
+// Behind a reverse proxy (Traefik / Coolify) the browser talks HTTPS to the proxy and the proxy talks
+// HTTP to this container: trust X-Forwarded-Proto so cookies, redirects and links use https.
+if (empty($_SERVER['HTTPS']) && strtolower((string) ($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https') {
+    $_SERVER['HTTPS'] = 'on';
+    $_SERVER['SERVER_PORT'] = 443;
+}
+
 if (session_status() === PHP_SESSION_NONE) {
     session_set_cookie_params([
         'lifetime' => 0,
         'path'     => '/',
+        'secure'   => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
         'httponly' => true,
         'samesite' => 'Lax',
     ]);

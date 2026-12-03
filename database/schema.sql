@@ -532,3 +532,115 @@ CREATE TABLE IF NOT EXISTS sms_outbox (
     created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
     KEY idx_sms_created (created_at)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ---- migrate_sms_hormuud.sql ----
+-- Hormuud SMS API: new outbox mode + the MessageID Hormuud returns.
+ALTER TABLE sms_outbox
+    MODIFY mode ENUM('test','hormuud','gateway') NOT NULL DEFAULT 'test',
+    ADD COLUMN provider_id VARCHAR(64) NULL AFTER status;
+
+-- ---- migrate_student_fields.sql ----
+-- Students are registered with: Student ID, Name, Faculty, Telephone, Batch.
+-- Gender and photo now belong to candidates only; the department comes from the batch.
+ALTER TABLE students MODIFY gender ENUM('Male','Female') NULL DEFAULT NULL;
+-- Voter IDs are sequential: VSNUGM26 + 4 digits (VSNUGM260001, VSNUGM260002, ...).
+UPDATE system_settings SET setting_value = 'VSNUGM26' WHERE setting_key = 'voter_id_prefix';
+
+-- ---- migrate_remove_departments.sql ----
+-- The system no longer has Departments or Semesters: Faculty -> Batch -> Student.
+-- Students are registered with Student ID, Name, Gender, Faculty, Telephone and Batch.
+
+-- students
+ALTER TABLE students ADD KEY idx_students_class (class_id);
+ALTER TABLE students DROP FOREIGN KEY fk_students_section;
+ALTER TABLE students DROP KEY idx_students_class_section, DROP KEY fk_students_section, DROP COLUMN section_id, DROP COLUMN photo;
+
+-- candidates (gender + photo stay on the candidate)
+ALTER TABLE candidates DROP FOREIGN KEY fk_candidates_section;
+ALTER TABLE candidates DROP KEY fk_candidates_section, DROP COLUMN section_id;
+
+-- batches: belong to a faculty only
+ALTER TABLE batches DROP FOREIGN KEY fk_batches_department, DROP FOREIGN KEY fk_batches_semester;
+ALTER TABLE batches DROP KEY fk_batches_department, DROP KEY fk_batches_semester, DROP COLUMN section_id, DROP COLUMN semester_id;
+
+-- attendance: one record per student per day
+ALTER TABLE attendance ADD KEY idx_attendance_class (class_id), ADD UNIQUE KEY uq_attendance_student_day (student_id, attendance_date);
+ALTER TABLE attendance DROP FOREIGN KEY fk_att_section, DROP FOREIGN KEY fk_att_semester;
+ALTER TABLE attendance DROP KEY uq_attendance_student_date, DROP KEY idx_attendance_class_section, DROP KEY fk_att_section, DROP KEY idx_attendance_semester,
+    DROP COLUMN section_id, DROP COLUMN semester_id;
+
+-- attendance takers are assigned whole faculties
+ALTER TABLE attendance_taker_scopes ADD UNIQUE KEY uq_ats_faculty (taker_id, class_id);
+ALTER TABLE attendance_taker_scopes DROP FOREIGN KEY fk_ats_section;
+ALTER TABLE attendance_taker_scopes DROP KEY uq_ats_pair, DROP KEY fk_ats_section, DROP COLUMN section_id;
+
+DROP TABLE IF EXISTS class_sections;
+DROP TABLE IF EXISTS sections;
+DROP TABLE IF EXISTS semesters;
+
+-- ---- migrate_batch_per_faculty.sql ----
+-- Batch numbers repeat in every faculty (Batch-8 of Science, Batch-8 of Education ...).
+-- Unique per faculty; the code carries the faculty code: SC-B8, EDO-B8.
+ALTER TABLE batches DROP KEY uq_batches_number, ADD UNIQUE KEY uq_batches_faculty_number (class_id, batch_number);
+ALTER TABLE batches MODIFY code VARCHAR(20) NOT NULL;
+
+-- ---- migrate_import_checks.sql ----
+-- Import real student lists even when some data is not yet correct; the office fixes it later.
+-- (Data problems are worked out live from the data; only "gender guessed" has to be stored.)
+-- 1) A phone may be shared (siblings) or not yet a 61/77 number: no unique key, room for raw numbers.
+ALTER TABLE users DROP KEY uq_users_phone;
+ALTER TABLE users MODIFY phone VARCHAR(15) NULL DEFAULT NULL, ADD KEY idx_users_phone (phone);
+-- 2) Gender guessed from the first name stays "to check" until the office confirms it.
+ALTER TABLE students ADD COLUMN gender_checked TINYINT(1) NOT NULL DEFAULT 1 AFTER gender;
+
+-- ---- migrate_student_photo.sql ----
+-- Students may upload their own profile picture (My Profile); without one the default
+-- male / female picture from img/ is shown.
+ALTER TABLE students ADD COLUMN photo VARCHAR(150) NULL DEFAULT NULL AFTER gender_checked;
+
+-- ---- migrate_taker_batches.sql ----
+-- An Attendance Taker covers ONE faculty and either all its batches (batch_id NULL)
+-- or chosen batches of it (one row per batch).
+ALTER TABLE attendance_taker_scopes
+  ADD COLUMN batch_id INT UNSIGNED NULL AFTER class_id,
+  ADD UNIQUE KEY uq_ats_scope (taker_id, class_id, batch_id),
+  ADD CONSTRAINT fk_ats_batch FOREIGN KEY (batch_id) REFERENCES batches(id) ON DELETE CASCADE;
+ALTER TABLE attendance_taker_scopes DROP KEY uq_ats_faculty;
+
+-- ---- migrate_election_times.sql ----
+-- Elections open and close at a time of day (Africa/Mogadishu). One-day elections: same start and end date.
+ALTER TABLE elections
+  ADD COLUMN start_time TIME NOT NULL DEFAULT '00:00:00' AFTER start_date,
+  ADD COLUMN end_time   TIME NOT NULL DEFAULT '23:59:59' AFTER end_date;
+
+-- ---- migrate_sms_broadcast.sql ----
+-- Send SMS (Social Affairs Officer and Chairperson): a notice to all students, or to chosen
+-- faculties and / or batches. Each broadcast keeps its own recipient list (with the final text,
+-- e.g. with the student's name filled in) so it is sent in small chunks and can be resumed.
+CREATE TABLE IF NOT EXISTS sms_broadcasts (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    target_label VARCHAR(255) NOT NULL,
+    message VARCHAR(480) NOT NULL,
+    total INT UNSIGNED NOT NULL DEFAULT 0,
+    sent INT UNSIGNED NOT NULL DEFAULT 0,
+    failed INT UNSIGNED NOT NULL DEFAULT 0,
+    skipped INT UNSIGNED NOT NULL DEFAULT 0,
+    status ENUM('Sending','Done','Stopped') NOT NULL DEFAULT 'Sending',
+    created_by INT UNSIGNED NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    finished_at DATETIME NULL,
+    KEY idx_bc_created (created_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS sms_broadcast_recipients (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    broadcast_id INT UNSIGNED NOT NULL,
+    phone CHAR(9) NOT NULL,
+    student_names VARCHAR(255) NOT NULL,
+    text VARCHAR(480) NOT NULL,
+    status ENUM('Pending','Sent','Failed','Test') NOT NULL DEFAULT 'Pending',
+    error VARCHAR(255) NULL,
+    sent_at DATETIME NULL,
+    KEY idx_bcr_status (broadcast_id, status),
+    CONSTRAINT fk_bcr_broadcast FOREIGN KEY (broadcast_id) REFERENCES sms_broadcasts(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

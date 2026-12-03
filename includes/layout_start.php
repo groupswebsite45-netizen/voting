@@ -32,7 +32,7 @@ if ($role === 'admin') {
         ['key' => 'dashboard', 'label' => 'Dashboard', 'icon' => 'layout-dashboard', 'href' => "$__base/admin/dashboard.php"],
         // Voting results: Social Affairs Officer only (not the Chairperson).
         ['label' => 'Voting Results', 'icon' => 'vote', 'children' => [
-            ['key' => 'vote', 'label' => 'Live Results', 'href' => "$__base/admin/results.php"],
+            ['key' => 'live_results', 'label' => 'Live Results', 'href' => "$__base/admin/results.php"],
             ['key' => 'result_paper', 'label' => 'Result Paper', 'href' => "$__base/admin/result_paper.php"],
             ['key' => 'result_poster', 'label' => 'Result Poster', 'href' => "$__base/admin/result_poster.php"],
         ]],
@@ -43,13 +43,13 @@ if ($role === 'admin') {
         ['key' => 'candidates', 'label' => 'Candidates', 'icon' => 'user-check', 'href' => "$__base/admin/candidates.php"],
         ['label' => 'Organization', 'icon' => 'landmark', 'children' => [
             ['key' => 'org_faculties', 'label' => 'Faculties', 'href' => "$__base/admin/faculties.php"],
-            ['key' => 'org_departments', 'label' => 'Departments', 'href' => "$__base/admin/departments.php"],
             ['key' => 'org_batches', 'label' => 'Batches', 'href' => "$__base/admin/batches.php"],
         ]],
         ['label' => 'Attendance', 'icon' => 'calendar-check', 'children' => [
             ['key' => 'attendance_take', 'label' => 'Take Attendance', 'href' => "$__base/admin/attendance_take.php"],
             ['key' => 'attendance_reports', 'label' => 'Attendance Reports', 'href' => "$__base/admin/attendance_reports.php"],
         ]],
+        ['key' => 'sms', 'label' => 'Send SMS', 'icon' => 'message-square-text', 'href' => "$__base/admin/sms.php"],
         ['heading' => 'Election'],
         ['label' => 'Election', 'icon' => 'award', 'children' => [
             ['key' => 'elections', 'label' => 'Elections', 'href' => "$__base/admin/elections.php"],
@@ -73,11 +73,15 @@ if ($role === 'admin') {
         // The Chairperson uses the same dashboard as the Social Affairs Officer.
         ['key' => 'dashboard', 'label' => 'Dashboard', 'icon' => 'layout-dashboard', 'href' => isChairperson($pdo) ? "$__base/admin/dashboard.php" : "$__base/student/dashboard.php"],
         ['key' => 'vote', 'label' => 'Vote Now', 'icon' => 'vote', 'href' => "$__base/student/vote.php"],
-        ['key' => 'change_password', 'label' => 'Change Password', 'icon' => 'key-round', 'href' => "$__base/auth/change_password.php"],
     ];
     // Chairperson (second level after the Social Affairs Officer) — same student login.
     if (isChairperson($pdo)) {
         $__nav[] = ['heading' => 'Chairperson'];
+        $__nav[] = ['label' => 'Voting Results', 'icon' => 'vote', 'children' => [
+            ['key' => 'live_results', 'label' => 'Live Results', 'href' => "$__base/admin/results.php"],
+            ['key' => 'result_paper', 'label' => 'Result Paper', 'href' => "$__base/admin/result_paper.php"],
+            ['key' => 'result_poster', 'label' => 'Result Poster', 'href' => "$__base/admin/result_poster.php"],
+        ]];
         $__nav[] = ['label' => 'Election', 'icon' => 'award', 'children' => [
             ['key' => 'elections', 'label' => 'Elections', 'href' => "$__base/admin/elections.php"],
             ['key' => 'positions', 'label' => 'Positions', 'href' => "$__base/admin/positions.php"],
@@ -89,13 +93,15 @@ if ($role === 'admin') {
             ['key' => 'attendance_take', 'label' => 'Take Attendance', 'href' => "$__base/admin/attendance_take.php"],
             ['key' => 'attendance_reports', 'label' => 'Attendance Reports', 'href' => "$__base/admin/attendance_reports.php"],
         ]];
+        $__nav[] = ['key' => 'sms', 'label' => 'Send SMS', 'icon' => 'message-square-text', 'href' => "$__base/admin/sms.php"];
     } elseif (isAttendanceTaker($pdo)) {
         // A student who is an Attendance Taker (Election Committee) also takes attendance — same login.
         $__nav[] = ['heading' => 'Election Committee'];
         $__nav[] = ['key' => 'attendance_take', 'label' => 'Take Attendance', 'icon' => 'calendar-check', 'href' => "$__base/attendance/take.php"];
         $__nav[] = ['key' => 'check_attendance', 'label' => 'Check Attendance', 'icon' => 'user-x', 'href' => "$__base/attendance/check.php"];
     }
-    $__profileUrl = $__settingsUrl = "$__base/student/dashboard.php";
+    // My Profile (own picture) and Change Password are in the top navbar menu (the name / picture button).
+    $__profileUrl = $__settingsUrl = "$__base/student/profile.php";
 } else {
     $__nav = [];
     $__profileUrl = $__settingsUrl = "$__base/auth/login.php";
@@ -114,12 +120,11 @@ if ($role === 'admin') {
         $__positionTitle = $__row['position_title'] ?: null;
     }
 } elseif ($role === 'student') {
-    $__stmt = $pdo->prepare('SELECT student_name AS name, photo, gender FROM students WHERE user_id = ?');
+    $__stmt = $pdo->prepare('SELECT student_name AS name, gender, photo FROM students WHERE user_id = ?');
     $__stmt->execute([currentUserId()]);
     if ($__row = $__stmt->fetch()) {
         $__displayName = $__row['name'];
-        $__photoUrl = $__row['photo'] ? UPLOAD_URL_STUDENTS . '/' . $__row['photo'] : null;
-        $__defaultAvatar = defaultAvatarUrl($__row['gender']);
+        $__defaultAvatar = studentPhotoUrl($__row['photo'], $__row['gender']);
     }
 }
 $__avatar = $__photoUrl ?: $__defaultAvatar ?: 'https://ui-avatars.com/api/?background=16A34A&color=ffffff&bold=true&name=' . urlencode($__displayName);
@@ -309,9 +314,11 @@ try {
                 <button class="icon-btn d-none d-md-inline-flex" type="button" id="fullscreenToggle" title="Fullscreen" aria-label="Fullscreen">
                     <i data-lucide="maximize"></i>
                 </button>
+                <?php if ($role === 'admin'): ?>
                 <a class="icon-btn d-none d-md-inline-flex" href="<?= e($__settingsUrl) ?>" title="Settings" aria-label="Settings">
                     <i data-lucide="settings"></i>
                 </a>
+                <?php endif; ?>
 
                 <span class="topbar-date d-none d-xl-inline"><?= e(date('D, M j, Y')) ?></span>
 
@@ -330,8 +337,6 @@ try {
                             <span class="role-badge"><?= e($__roleLabel) ?></span>
                         </div>
                         <a class="dropdown-item" href="<?= e($__profileUrl) ?>"><i data-lucide="user"></i> My Profile</a>
-                        <a class="dropdown-item" href="<?= e($__settingsUrl) ?>"><i data-lucide="settings"></i> Account Settings</a>
-                        <a class="dropdown-item" href="<?= e($__base) ?>/auth/change_password.php"><i data-lucide="key-round"></i> Change Password</a>
                         <a class="dropdown-item" href="<?= e(BASE_URL) ?>/auth/change_password.php"><i data-lucide="key-round"></i> Change Password</a>
                         <div class="dropdown-divider"></div>
                         <a class="dropdown-item text-danger" href="<?= e(BASE_URL) ?>/auth/logout.php"><i data-lucide="log-out"></i> Logout</a>

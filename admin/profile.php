@@ -105,17 +105,16 @@ require_once __DIR__ . '/../includes/layout_start.php';
         <div class="card rounded-4 flex-grow-1">
             <div class="card-body">
                 <h6 class="fw-bold mb-1"><i class="bi bi-envelope-at"></i> Contact details</h6>
-                <p class="text-muted small">Your Hormuud number receives the SMS code when you use "Forgot Password?".</p>
+                <p class="text-muted small">Your telephone number receives the SMS code when you use "Forgot Password?".</p>
                 <?php if (empty($user['phone'])): ?>
-                    <div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle"></i> No phone number yet — add your 61 / 77 number so you can recover your account.</div>
+                    <div class="alert alert-warning py-2 small"><i class="bi bi-exclamation-triangle"></i> No phone number yet — add your telephone number so you can recover your account.</div>
                 <?php endif; ?>
                 <?php if ($formError): ?><div class="alert alert-danger py-2"><?= e($formError) ?></div><?php endif; ?>
                 <form method="post" novalidate>
                     <?= csrfField() ?>
                     <div class="mb-3">
-                        <label class="form-label" for="pf_phone">Telephone (Hormuud)</label>
-                        <input type="tel" name="phone" id="pf_phone" class="form-control" inputmode="tel" maxlength="16" required placeholder="0615837586" value="<?= e($_POST['phone'] ?? ($user['phone'] ? '0' . $user['phone'] : '')) ?>">
-                        <div class="form-text">61 or 77 number, 9 or 10 digits (e.g. 615837586 or 0615837586).</div>
+                        <label class="form-label" for="pf_phone">Telephone Number</label>
+                        <input type="tel" name="phone" id="pf_phone" class="form-control" inputmode="tel" maxlength="16" required placeholder="Telephone number" value="<?= e($_POST['phone'] ?? ($user['phone'] ? '0' . $user['phone'] : '')) ?>">
                     </div>
                     <div class="mb-3">
                         <label class="form-label" for="pf_email">Email <span class="text-muted small">(optional)</span></label>

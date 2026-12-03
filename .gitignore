@@ -19,3 +19,6 @@ desktop.ini
 .idea/
 .claude/
 ~$*
+
+# Real student lists (names, phone numbers) - never in git
+Student_list/

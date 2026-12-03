@@ -13,7 +13,7 @@ $election = $eligibility['election'];
 $positions = [];
 $allPositions = [];
 $votedAt = [];
-// Before the start date or after the end date the candidates stay visible, but voting is disabled.
+// Before the start time or after the end time the candidates stay visible, but voting is disabled.
 $blocked = in_array($eligibility['window'] ?? '', ['before', 'after'], true);
 if ($election) {
     $allPositions = getElectionPositionsForStudent($pdo, $election['id'], $studentId);
@@ -67,6 +67,10 @@ require_once __DIR__ . '/../includes/layout_start.php';
     </div>
 <?php endif; ?>
 
+<?php if ($election && !$hasVotedAll): ?>
+    <div class="small text-muted mb-2"><i class="bi bi-clock"></i> <?= e($election['election_name']) ?>: <?= e(formatElectionWindow($election)) ?></div>
+    <?= electionCountdownHtml($election) ?>
+<?php endif; ?>
 <?php if (!$hasVotedAll): ?>
 <?php if (!$eligibility['eligible']): ?>
     <div class="alert alert-<?= $blocked ? 'info' : 'warning' ?> text-center"><i class="bi bi-<?= $blocked ? 'calendar-x' : 'exclamation-triangle' ?>"></i> <?= e($eligibility['reason']) ?></div>
@@ -177,9 +181,9 @@ require_once __DIR__ . '/../includes/layout_start.php';
                     <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
                 </div>
                 <div class="modal-body">
-                    Please confirm your votes:
+                    <strong>Hubi codadkaaga:</strong>
                     <ul class="mt-2 mb-0" id="voteConfirmList"></ul>
-                    <p class="text-muted small mt-3 mb-0">This action cannot be undone. All your votes are submitted together, once per position.</p>
+                    <p class="text-muted small mt-3 mb-0">Codka marka la diro dib looma beddeli karo.</p>
                 </div>
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>

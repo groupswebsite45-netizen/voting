@@ -12,7 +12,7 @@
  */
 require_once __DIR__ . '/../config/config.php';
 header('Content-Type: application/json');
-requireRole('admin');
+requireStaff(); // Social Affairs Officer and Chairperson (PowerPoint report)
 
 $id = (int) ($_GET['election_id'] ?? 0);
 $q = $pdo->prepare('SELECT * FROM elections WHERE id = ?');

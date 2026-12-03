@@ -14,9 +14,9 @@ $student = $eligibility['student'];
 $election = $eligibility['election'];
 
 $stmt = $pdo->prepare(
-    "SELECT s.*, c.name AS class_name, sec.name AS section_name, b.code AS batch_code, b.name AS batch_name, sm.name AS semester_name
-     FROM students s JOIN classes c ON c.id = s.class_id JOIN sections sec ON sec.id = s.section_id
-     LEFT JOIN batches b ON b.id = s.batch_id LEFT JOIN semesters sm ON sm.id = b.semester_id
+    "SELECT s.*, c.name AS class_name, b.code AS batch_code, b.name AS batch_name
+     FROM students s JOIN classes c ON c.id = s.class_id
+     LEFT JOIN batches b ON b.id = s.batch_id
      WHERE s.id = ?"
 );
 $stmt->execute([$studentId]);
@@ -36,7 +36,7 @@ $totalPositions = count($positions);
 $hasVotedAll = $totalPositions > 0 && $votedCount === $totalPositions;
 $hasVotedAny = $votedCount > 0;
 
-$photoUrl = $student['photo'] ? UPLOAD_URL_STUDENTS . '/' . $student['photo'] : defaultAvatarUrl($student['gender']);
+$photoUrl = studentPhotoUrl($student['photo'] ?? null, $student['gender']);
 
 $pageTitle = 'Dashboard';
 $activeMenu = 'dashboard';
@@ -98,9 +98,8 @@ $isActive = $student['status'] === 'Active';
         <div class="sd-row"><i class="bi bi-person-fill"></i><span class="k">Student ID</span><span class="v">: <?= e($student['student_id']) ?></span></div>
         <div class="sd-row"><i class="bi bi-person-vcard-fill"></i><span class="k">Voter ID</span><span class="v">: <?= e($student['voter_id']) ?></span></div>
         <div class="sd-row"><i class="bi bi-mortarboard-fill"></i><span class="k">Faculty</span><span class="v">: <?= e($student['class_name']) ?></span></div>
-        <div class="sd-row"><i class="bi bi-people-fill"></i><span class="k">Department</span><span class="v">: <?= e($student['section_name']) ?></span></div>
+        <div class="sd-row"><i class="bi bi-gender-<?= $student['gender'] === 'Female' ? 'female' : 'male' ?>"></i><span class="k">Gender</span><span class="v">: <?= e($student['gender'] ?: '-') ?></span></div>
         <div class="sd-row"><i class="bi bi-collection-fill"></i><span class="k">Batch</span><span class="v">: <?= e($student['batch_code'] ? $student['batch_code'] . ' - ' . $student['batch_name'] : 'Not assigned') ?></span></div>
-        <div class="sd-row"><i class="bi bi-calendar3"></i><span class="k">Semester</span><span class="v">: <?= e($student['semester_name'] ?: '-') ?></span></div>
         <div class="sd-row"><i class="bi bi-calendar-check-fill"></i><span class="k">Today's Attendance</span><span class="v">: <span class="sd-pill <?= $attClass ?>"><?= e(strtoupper($todayStatus)) ?></span></span></div>
     </div>
     <div class="sd-status <?= $isActive ? '' : 'off' ?>">
@@ -124,9 +123,8 @@ $isActive = $student['status'] === 'Active';
             <div class="card-body">
                 <?php if ($election): ?>
                     <h6 class="fw-bold mb-1"><?= e($election['election_name']) ?></h6>
-                    <div class="text-muted small mb-3">
-                        <?= e(formatDate($election['start_date'])) ?> &rarr; <?= e(formatDate($election['end_date'])) ?>
-                    </div>
+                    <div class="text-muted small mb-3"><i class="bi bi-clock"></i> <?= e(formatElectionWindow($election)) ?></div>
+                    <?= electionCountdownHtml($election) ?>
                 <?php else: ?>
                     <p class="text-muted mb-3">No election has been scheduled yet.</p>
                 <?php endif; ?>
@@ -167,13 +165,15 @@ $isActive = $student['status'] === 'Active';
 </div>
 
 <?php if (isAttendanceTaker($pdo)):
-    $__sc = $pdo->prepare('SELECT c.name AS faculty, sec.name AS department FROM attendance_taker_scopes ats JOIN classes c ON c.id = ats.class_id JOIN sections sec ON sec.id = ats.section_id WHERE ats.taker_id = ? ORDER BY c.id, sec.name');
+    $__sc = $pdo->prepare("SELECT CONCAT(c.name, IF(ats.batch_id IS NULL, ' (all batches)', CONCAT(' - ', b.code, ' ', b.name))) AS faculty
+                           FROM attendance_taker_scopes ats JOIN classes c ON c.id = ats.class_id LEFT JOIN batches b ON b.id = ats.batch_id
+                           WHERE ats.taker_id = ? ORDER BY c.name, b.batch_number");
     $__sc->execute([getMyTakerId($pdo)]); ?>
 <div class="card rounded-4 mt-3 border-success">
     <div class="card-body">
         <h6 class="fw-bold mb-1"><i class="bi bi-clipboard-check"></i> Election Committee &mdash; Attendance Taker</h6>
         <div class="small text-muted mb-2">You take attendance for:</div>
-        <div class="mb-3"><?php foreach ($__sc->fetchAll() as $__p): ?><span class="badge text-bg-light border me-1 mb-1"><?= e($__p['faculty']) ?> &middot; <?= e($__p['department']) ?></span><?php endforeach; ?></div>
+        <div class="mb-3"><?php foreach ($__sc->fetchAll() as $__p): ?><span class="badge text-bg-light border me-1 mb-1"><?= e($__p['faculty']) ?></span><?php endforeach; ?></div>
         <a href="<?= e(BASE_URL) ?>/attendance/take.php" class="btn btn-success btn-sm"><i class="bi bi-calendar-check"></i> Take Attendance</a>
         <a href="<?= e(BASE_URL) ?>/attendance/check.php" class="btn btn-outline-secondary btn-sm"><i class="bi bi-person-x"></i> Check Attendance</a>
         <div class="small text-muted mt-2">You cannot mark your own attendance &mdash; another Attendance Taker or the Social Affairs Officer does that.</div>

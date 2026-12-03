@@ -6,7 +6,7 @@
  * At most MAX_ACTIVE_CHAIRS chairpersons can be Active at the same time.
  *
  * GET  ?action=list
- * GET  ?action=lookup&student_id=   (Student ID or Voter ID) -> name, faculty, department, batch
+ * GET  ?action=lookup&student_id=   (Student ID or Voter ID) -> name, faculty, batch
  * POST action=create   student_id, status
  * POST action=toggle   id
  * POST action=delete   id
@@ -23,12 +23,11 @@ $fail = fn(string $m, int $c = 422) => jsonResponse(['success' => false, 'messag
 function findChairStudent(PDO $pdo, string $code): ?array
 {
     $s = $pdo->prepare(
-        "SELECT s.id, s.student_id, s.voter_id, s.student_name, s.gender, s.photo, s.status,
-                c.name AS faculty, sec.name AS department,
-                COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label, COALESCE(sm.name, '-') AS semester,
+        "SELECT s.id, s.student_id, s.voter_id, s.student_name, s.gender, s.status,
+                c.name AS faculty, COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label,
                 ch.id AS chair_id, u.phone
-         FROM students s JOIN classes c ON c.id = s.class_id JOIN sections sec ON sec.id = s.section_id
-         LEFT JOIN batches b ON b.id = s.batch_id LEFT JOIN semesters sm ON sm.id = b.semester_id
+         FROM students s JOIN classes c ON c.id = s.class_id
+         LEFT JOIN batches b ON b.id = s.batch_id
          LEFT JOIN chairpersons ch ON ch.student_id = s.id
          LEFT JOIN users u ON u.id = s.user_id
          WHERE s.student_id = ? OR s.voter_id = ? LIMIT 1"
@@ -46,12 +45,12 @@ function activeChairCount(PDO $pdo, int $exceptId = 0): int
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'list') {
     $rows = $pdo->query(
-        "SELECT ch.id, ch.chair_code, ch.status, ch.created_at, s.student_id, s.voter_id, s.student_name, s.gender, s.photo,
-                s.status AS student_status, c.name AS faculty, sec.name AS department,
-                COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label, COALESCE(sm.name, '-') AS semester, u.phone
+        "SELECT ch.id, ch.chair_code, ch.status, ch.created_at, s.student_id, s.voter_id, s.student_name, s.gender,
+                s.status AS student_status, c.name AS faculty,
+                COALESCE(CONCAT(b.code, ' - ', b.name), 'No batch') AS batch_label, u.phone
          FROM chairpersons ch
-         JOIN students s ON s.id = ch.student_id LEFT JOIN users u ON u.id = s.user_id JOIN classes c ON c.id = s.class_id JOIN sections sec ON sec.id = s.section_id
-         LEFT JOIN batches b ON b.id = s.batch_id LEFT JOIN semesters sm ON sm.id = b.semester_id
+         JOIN students s ON s.id = ch.student_id LEFT JOIN users u ON u.id = s.user_id JOIN classes c ON c.id = s.class_id
+         LEFT JOIN batches b ON b.id = s.batch_id
          ORDER BY ch.status = 'Active' DESC, ch.created_at DESC"
     )->fetchAll();
     jsonResponse(['data' => $rows, 'active' => activeChairCount($pdo), 'max' => MAX_ACTIVE_CHAIRS]);
@@ -64,9 +63,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && $action === 'lookup') {
     if (!$st) $fail('No student found with this Student ID or Voter ID.', 404);
     jsonResponse(['success' => true, 'student' => [
         'student_id' => $st['student_id'], 'voter_id' => $st['voter_id'], 'name' => $st['student_name'], 'phone' => $st['phone'] ? formatPhone($st['phone']) : 'not set',
-        'faculty' => $st['faculty'], 'department' => $st['department'], 'batch' => $st['batch_label'], 'semester' => $st['semester'],
+        'faculty' => $st['faculty'], 'batch' => $st['batch_label'], 'gender' => $st['gender'],
         'status' => $st['status'], 'already' => (bool) $st['chair_id'], 'candidate' => isOpenElectionCandidate($pdo, (int) $st['id']),
-        'photo' => $st['photo'] ? UPLOAD_URL_STUDENTS . '/' . $st['photo'] : defaultAvatarUrl($st['gender']),
+        'photo' => studentAvatarUrl($st['gender']),
     ]]);
 }
 

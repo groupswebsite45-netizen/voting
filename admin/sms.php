@@ -156,9 +156,9 @@ require_once __DIR__ . '/../includes/layout_start.php';
             <h6><i class="bi bi-chat-left-text"></i> 2. Fariinta
                 <select class="form-select form-select-sm ms-auto" id="tpl" style="max-width:230px">
                     <option value="">Tusaalooyin…</option>
-                    <option value="Guddiga Doorashada NAJUSGM: Doorashada Ururka Ardayda waxay dhacaysaa [taariikh], saacadda [08:00 - 20:00]. Ardayga maalintaas Present ah oo keliya ayaa codeyn kara.">Ogeysiis doorasho</option>
+                    <option value="Guddiga Doorashada NAJUSGM: Doorashada ardayda waxay dhacaysaa [taariikh], saacadda [08:00-20:00]. Ardayga Present ah oo keliya ayaa codeyn kara.">Ogeysiis doorasho</option>
                     <option value="Guddiga Doorashada NAJUSGM: {first_name}, xasuusin: codbixintu waxay xirmaysaa maanta saacadda [20:00]. Gal system-ka oo codee.">Xasuusin codbixin</option>
-                    <option value="Guddiga Doorashada NAJUSGM: {first_name}, fadlan hawlgeli account-kaaga: bogga Sign Up geli Student ID-gaaga ({student_id}), code ayaa SMS laguugu soo diri doonaa.">Hawlgeli account-ka</option>
+                    <option value="Guddiga Doorashada NAJUSGM: {first_name}, fadlan hawlgeli account-kaaga: bogga Sign Up geli Student ID-gaaga ({student_id}), code SMS ah ayaa laguu soo dirayaa.">Hawlgeli account-ka</option>
                     <option value="Guddiga Doorashada NAJUSGM: Natiijada doorashada waa la shaaciyay. Hambalyo guulaystayaasha! Mahadsanidin dhammaan ardaydii codeysay.">Natiijada doorashada</option>
                     <option value="Guddiga Doorashada NAJUSGM: Kulan muhiim ah ayaa la qabanayaa [taariikh] saacadda [10:00] goobta [meesha]. Fadlan ka soo qayb gal.">Kulan</option>
                     <optgroup label="Musharaxiinta">
@@ -353,10 +353,14 @@ function parts(t) {
     const one = gsm ? 160 : 70, multi = gsm ? 153 : 67;
     return { len, gsm, parts: len === 0 ? 0 : (len <= one ? 1 : Math.ceil(len / multi)) };
 }
+// Placeholders are counted as a typical value (the braces are gone in the sent text).
+const TYPICAL = { "{student_name}": "Cabdiraxmaan Maxamed Cali Xasan", "{first_name}": "Cabdiraxmaan", "{student_id}": "B00012345", "{faculty}": "SC", "{position}": "Guddoomiye", "{date}": "04/12/2026" };
+const filled = t => t.replace(/\{(student_name|first_name|student_id|faculty|position|date)\}/g, m => TYPICAL[m]);
 function counter() {
-    const p = parts(msg.value), c = $("msgCount");
-    c.textContent = [...msg.value].length + "/459 · " + p.parts + " SMS" + (p.gsm ? "" : " (Unicode)");
-    c.classList.toggle("over", p.parts > 3);
+    const p = parts(filled(msg.value)), c = $("msgCount");
+    c.textContent = [...msg.value].length + "/459 · " + p.parts + " SMS" + (p.gsm ? "" : " (Unicode)")
+        + (p.parts > 1 ? " — fariintan waxay qaadanaysaa " + p.parts + " SMS qof kasta (" + (p.gsm ? 160 : 70) + " xaraf = 1 SMS). Gaabi si ay hal SMS u noqoto." : "");
+    c.classList.toggle("over", p.parts > 1);
 }
 msg.addEventListener("input", () => { counter(); invalidate(); });
 document.querySelectorAll(".ph-chip").forEach(b => b.addEventListener("click", () => {

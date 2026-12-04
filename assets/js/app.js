@@ -18,7 +18,7 @@ const SJS = (() => {
         })();
 
         const id = 't' + Date.now();
-        const bg = { success: 'bg-success', error: 'bg-danger', warning: 'bg-warning', info: 'bg-info' }[type] || 'bg-success';
+        const bg = { success: 'bg-success', error: 'bg-danger', danger: 'bg-danger', warning: 'bg-warning', info: 'bg-info' }[type] || 'bg-success';
         wrap.insertAdjacentHTML('beforeend', `
             <div id="${id}" class="toast align-items-center text-white ${bg} border-0" role="alert">
                 <div class="d-flex">

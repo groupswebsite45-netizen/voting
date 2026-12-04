@@ -156,15 +156,15 @@ require_once __DIR__ . '/../includes/layout_start.php';
             <h6><i class="bi bi-chat-left-text"></i> 2. Fariinta
                 <select class="form-select form-select-sm ms-auto" id="tpl" style="max-width:230px">
                     <option value="">Tusaalooyin…</option>
-                    <option value="Guddiga Doorashada NAJUSGM: Doorashada ardayda waxay dhacaysaa [taariikh], saacadda [08:00-20:00]. Ardayga Present ah oo keliya ayaa codeyn kara.">Ogeysiis doorasho</option>
-                    <option value="Guddiga Doorashada NAJUSGM: {first_name}, xasuusin: codbixintu waxay xirmaysaa maanta saacadda [20:00]. Gal system-ka oo codee.">Xasuusin codbixin</option>
-                    <option value="Guddiga Doorashada NAJUSGM: {first_name}, fadlan hawlgeli account-kaaga: bogga Sign Up geli Student ID-gaaga ({student_id}), code SMS ah ayaa laguu soo dirayaa.">Hawlgeli account-ka</option>
-                    <option value="Guddiga Doorashada NAJUSGM: Natiijada doorashada waa la shaaciyay. Hambalyo guulaystayaasha! Mahadsanidin dhammaan ardaydii codeysay.">Natiijada doorashada</option>
-                    <option value="Guddiga Doorashada NAJUSGM: Kulan muhiim ah ayaa la qabanayaa [taariikh] saacadda [10:00] goobta [meesha]. Fadlan ka soo qayb gal.">Kulan</option>
+                    <option value="Guddiga Doorashada NAJUSGM: Doorashadu waa [taariikh], 08:00-20:00. Ardayga Present ah ayaa codeyn kara.">Ogeysiis doorasho</option>
+                    <option value="Guddiga Doorashada NAJUSGM: {first_name}, codbixintu waxay xirmaysaa maanta [20:00]. Gal system-ka oo codee.">Xasuusin codbixin</option>
+                    <option value="Guddiga Doorashada NAJUSGM: {first_name}, hawlgeli account-kaaga: Sign Up geli Student ID-gaaga {student_id}.">Hawlgeli account-ka</option>
+                    <option value="Guddiga Doorashada NAJUSGM: Natiijada doorashada waa la shaaciyay. Mahadsanidin ardaydii codeysay.">Natiijada doorashada</option>
+                    <option value="Guddiga Doorashada NAJUSGM: Kulan muhiim ah [taariikh] saacadda [10:00], goobta [meesha]. Fadlan imow.">Kulan</option>
                     <optgroup label="Musharaxiinta">
-                        <option value="Guddiga Doorashada NAJUSGM: {first_name}, kulanka musharaxiinta wuxuu dhacayaa [taariikh] saacadda [10:00] goobta [meesha]. Fadlan ka soo qayb gal.">Kulanka musharaxiinta</option>
-                        <option value="Guddiga Doorashada NAJUSGM: {first_name}, ololaha doorashada wuxuu xirmayaa [taariikh] saacadda [18:00]. Fadlan ilaali xeerarka doorashada.">Xiritaanka ololaha</option>
-                        <option value="Guddiga Doorashada NAJUSGM: {first_name}, musharaxnimadaada jagada {position} waa la ansixiyay. Guul ayaan kuu rajaynaynaa.">Ansixinta musharaxnimada</option>
+                        <option value="Guddiga Doorashada NAJUSGM: {first_name}, kulanka musharaxiinta waa [taariikh] saacadda [10:00], goobta [meesha].">Kulanka musharaxiinta</option>
+                        <option value="Guddiga Doorashada NAJUSGM: {first_name}, ololuhu wuxuu xirmayaa [taariikh] saacadda [18:00]. Ilaali xeerarka.">Xiritaanka ololaha</option>
+                        <option value="Guddiga Doorashada NAJUSGM: {first_name}, musharaxnimadaada jagada {position} waa la ansixiyay. Guul!">Ansixinta musharaxnimada</option>
                     </optgroup>
                 </select>
             </h6>
@@ -204,6 +204,12 @@ require_once __DIR__ . '/../includes/layout_start.php';
                     <button class="btn btn-outline-success" id="btnTest"><i class="bi bi-send"></i> U dir tijaabo</button>
                 </div>
                 <div class="small mt-2" id="testResult"></div>
+            </div>
+            <div class="test-row mb-3 d-none" id="pinWrap">
+                <label class="fw-semibold small mb-2 d-block" for="sendPin"><i class="bi bi-shield-lock"></i> Password-ka dirista dhammaan ardayda</label>
+                <input type="password" class="form-control" id="sendPin" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="••••" style="max-width:260px">
+                <div class="form-text">Fariinta waxay gaaraysaa <strong>dhammaan ardayda</strong>, sidaas darteed password-ka geli. Waxaa lagu beddelaa General Settings.</div>
+                <div class="small text-danger mt-1" id="pinError"></div>
             </div>
             <button class="btn btn-success btn-lg w-100 mb-3" id="btnSend"><i class="bi bi-send"></i> <span id="sendBtnText">U dir</span></button>
         </div>
@@ -376,6 +382,7 @@ function formData(action) {
     fd.append("action", action); fd.append("message", msg.value);
     if (s.cands) { fd.append("candidates_mode", "1"); s.cands.forEach(id => fd.append("candidates[]", id)); }
     if (s.all) fd.append("all", "1");
+    if (s.all && action === "create") fd.append("send_pin", $("sendPin").value);
     s.fac.forEach(id => fd.append("faculties[]", id)); s.bat.forEach(id => fd.append("batches[]", id));
     return fd;
 }
@@ -397,10 +404,13 @@ $("btnPreview").addEventListener("click", async () => {
     const notEnough = balance !== null && res.mode !== "test" && res.sms > balance;
     const warns = [];
     if (res.no_phone) warns.push(`<i class="bi bi-exclamation-triangle"></i> ${res.no_phone} arday lambar telephone sax ah ma laha, looma diri doono.`);
+    if (res.sms > res.recipients) warns.push(`<i class="bi bi-exclamation-octagon"></i> <strong>Fariintu waa dheer tahay (ka badan 160 xaraf):</strong> qof kasta wuxuu qaadanayaa ${Math.round(res.sms / res.recipients * 10) / 10} SMS, wadar ${res.sms} SMS. Gaabi fariinta si ay hal SMS u noqoto.`);
     if (notEnough) warns.push(`<i class="bi bi-wallet2"></i> <strong>Package-ku kuma filna:</strong> fariintan waxay u baahan tahay ${res.sms} SMS, adigu waxaa kuu haray ${balance}. Package-ka ku shubo, ama cidda yaree.`);
     $("noPhoneWarn").classList.toggle("d-none", !warns.length);
     $("noPhoneWarn").innerHTML = warns.join("<br>");
     $("btnSend").disabled = notEnough;
+    const needPin = selection().all;
+    $("pinWrap").classList.toggle("d-none", !needPin); $("sendPin").value = ""; $("pinError").textContent = "";
     const first = res.samples[0];
     $("encInfo").textContent = (first.encoding === "GSM" ? "GSM — 160 xaraf hal SMS" : "Unicode — 70 xaraf hal SMS");
     $("samples").innerHTML = res.samples.map(x => `<div class="out-msg"><div class="who"><span><strong>${esc(x.phone)}</strong> · ${esc(x.names)}</span><span>${x.chars} xaraf · ${x.parts} SMS</span></div><div class="txt">${esc(x.text)}</div></div>`).join("")
@@ -415,11 +425,12 @@ $("btnEdit").addEventListener("click", () => { invalidate(); msg.focus(); });
 let running = null;
 $("btnSend").addEventListener("click", () => {
     if (!preview) return;
+    if (selection().all && !/^\d{4,8}$/.test($("sendPin").value)) { $("pinError").textContent = "Geli password-ka dirista dhammaan ardayda."; $("sendPin").focus(); return; }
     SJS.confirmAction(`Ma hubtaa inaad u dirto ${preview.recipients} fariin (${preview.sms} SMS) — ${preview.label}? Marka la diro dib looma soo celin karo.`, async () => {
         $("btnSend").disabled = true;
         const res = await SJS.api(API, { method: "POST", body: formData("create") });
         $("btnSend").disabled = false;
-        if (!res.success) { SJS.toast(res.message, "danger"); return; }
+        if (!res.success) { if (res.pin) { $("pinError").textContent = res.message; $("sendPin").select(); } SJS.toast(res.message, "danger"); return; }
         msg.value = ""; counter(); fac.value = "all"; fillBatches(); fillCands(); summary(); invalidate();
         run(res.progress);
     });

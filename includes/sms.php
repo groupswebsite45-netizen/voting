@@ -201,6 +201,18 @@ function smsSendGateway(string $intlPhone, string $text): bool
     return true;
 }
 
+/** Password asked before a notice goes to ALL students, until the officer sets their own in General Settings. */
+const SMS_ALL_PIN_DEFAULT = '7654';
+
+/** True when $pin is the "send to all students" password (stored hashed as sms_all_pin_hash). */
+function smsAllPinOk(PDO $pdo, string $pin): bool
+{
+    $q = $pdo->prepare("SELECT setting_value FROM system_settings WHERE setting_key = 'sms_all_pin_hash'");
+    $q->execute();
+    $hash = (string) $q->fetchColumn();
+    return $hash !== '' ? password_verify($pin, $hash) : hash_equals(SMS_ALL_PIN_DEFAULT, $pin);
+}
+
 /** The name of a login account for an SMS greeting: the student's name, else the account's full name. */
 function smsAccountName(PDO $pdo, int $userId): string
 {

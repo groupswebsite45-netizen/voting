@@ -64,6 +64,32 @@ require_once __DIR__ . '/../includes/layout_start.php';
     </div>
 </div>
 
+<div class="card rounded-4 mt-3">
+    <div class="card-body">
+        <h6 class="fw-bold mb-1"><i class="bi bi-shield-lock"></i> Password-ka dirista SMS dhammaan ardayda</h6>
+        <p class="text-muted small mb-2">Marka fariin loo dirayo <strong>dhammaan ardayda</strong> (bogga Send SMS), password-kan ayaa la weydiinayaa ka hor dirista, si aan fariin si khalad ah ama cid aan loo ogolayn ugu dirin dhammaan ardayda.</p>
+        <div class="small mb-3">
+            <?php if (empty($settings['sms_all_pin_hash'])): ?>
+                <span class="badge bg-warning text-dark">Default</span> Hadda password-ku waa <strong><?= e(SMS_ALL_PIN_DEFAULT) ?></strong>. Beddel oo dooro mid adiga kuu gaar ah.
+            <?php else: ?>
+                <span class="badge bg-success">La beddelay</span> Password-ka waxaa la beddelay <?= e($settings['sms_all_pin_changed'] ?? '') ?>. Lama muujiyo, waayo si qarsoodi ah ayaa loo kaydiyay.
+            <?php endif; ?>
+        </div>
+        <div id="pinAlert"></div>
+        <form id="smsPinForm" class="row g-2 align-items-end" style="max-width:560px;" autocomplete="off">
+            <div class="col-6 col-md-4">
+                <label class="form-label small">Password cusub (4-8 god)</label>
+                <input type="password" name="new_pin" class="form-control" inputmode="numeric" pattern="\d{4,8}" maxlength="8" autocomplete="new-password" required>
+            </div>
+            <div class="col-6 col-md-4">
+                <label class="form-label small">Ku celi password-ka</label>
+                <input type="password" name="confirm_pin" class="form-control" inputmode="numeric" pattern="\d{4,8}" maxlength="8" autocomplete="new-password" required>
+            </div>
+            <div class="col-12 col-md-4"><button class="btn btn-outline-primary w-100" id="btnPin"><i class="bi bi-save"></i> Kaydi password-ka</button></div>
+        </form>
+    </div>
+</div>
+
 <?php
 $smsRows = [];
 try { $smsRows = $pdo->query('SELECT phone, message, mode, status, error, created_at FROM sms_outbox ORDER BY id DESC LIMIT 25')->fetchAll(); } catch (Throwable $e) {}
@@ -127,6 +153,18 @@ document.getElementById("smsTestForm").addEventListener("submit", async function
     box.className = "alert py-2 alert-" + (res.success ? "success" : "danger");
     box.textContent = res.message;
     document.getElementById("smsAlert").replaceChildren(box); if (res.success) setTimeout(() => location.reload(), 1200);
+});
+document.getElementById("smsPinForm").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    const btn = document.getElementById("btnPin"); btn.disabled = true;
+    const fd = new FormData(this); fd.append("action", "set_sms_pin");
+    const res = await SJS.api(SJS.baseUrl + "/api/settings.php", { method: "POST", body: fd });
+    btn.disabled = false;
+    const box = document.createElement("div");
+    box.className = "alert py-2 alert-" + (res.success ? "success" : "danger");
+    box.textContent = res.message;
+    document.getElementById("pinAlert").replaceChildren(box);
+    if (res.success) { this.reset(); setTimeout(() => location.reload(), 1200); }
 });
 document.getElementById("settingsForm").addEventListener("submit", async function (ev) {
     ev.preventDefault();

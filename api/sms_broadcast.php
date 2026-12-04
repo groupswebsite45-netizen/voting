@@ -193,6 +193,22 @@ if ($action === 'preview' || $action === 'create' || $action === 'test_send') {
                       'no_phone' => $noPhone, 'sms' => $sms, 'samples' => $samples, 'mode' => smsMode()]);
     }
 
+    // A notice to ALL students needs the "send to all" password (General Settings); 5 wrong tries lock it for 15 minutes.
+    if (!empty($_POST['all'])) {
+        $lock = $_SESSION['sms_pin_lock'] ?? ['n' => 0, 'until' => 0];
+        if ($lock['until'] > time()) {
+            jsonResponse(['success' => false, 'message' => 'Password khaldan ayaa marar badan la galiyay. Isku day ' . (int) ceil(($lock['until'] - time()) / 60) . ' daqiiqo kadib.'], 429);
+        }
+        if (!smsAllPinOk($pdo, trim((string) ($_POST['send_pin'] ?? '')))) {
+            $lock['n']++;
+            if ($lock['n'] >= 5) $lock = ['n' => 0, 'until' => time() + 15 * 60];
+            $_SESSION['sms_pin_lock'] = $lock;
+            logActivity($pdo, currentUserId(), 'Send SMS wrong password', $a[2]);
+            jsonResponse(['success' => false, 'pin' => true, 'message' => 'Password-ka dirista dhammaan ardayda waa khalad.'], 422);
+        }
+        unset($_SESSION['sms_pin_lock']);
+    }
+
     $pdo->beginTransaction();
     $pdo->prepare('INSERT INTO sms_broadcasts (target_label, message, total, skipped, created_by) VALUES (?, ?, ?, ?, ?)')
         ->execute([$a[2], $message, count($rows), $noPhone, currentUserId()]);

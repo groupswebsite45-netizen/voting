@@ -23,6 +23,19 @@ if (($_POST['action'] ?? '') === 'test_sms') {
     jsonResponse(['success' => false, 'message' => 'Sending failed: ' . smsLastError()], 422);
 }
 
+// Password asked before a notice is sent to ALL students (Send SMS). Stored hashed, never shown.
+if (($_POST['action'] ?? '') === 'set_sms_pin') {
+    $new = trim((string) ($_POST['new_pin'] ?? ''));
+    if (!preg_match('/^\d{4,8}$/', $new)) jsonResponse(['success' => false, 'message' => 'Password-ku waa inuu noqdaa 4 ilaa 8 god oo lambar ah.'], 422);
+    if ($new !== trim((string) ($_POST['confirm_pin'] ?? ''))) jsonResponse(['success' => false, 'message' => 'Labada password isma mid aha.'], 422);
+    $pdo->prepare("INSERT INTO system_settings (setting_key, setting_value) VALUES ('sms_all_pin_hash', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")
+        ->execute([password_hash($new, PASSWORD_DEFAULT)]);
+    $pdo->prepare("INSERT INTO system_settings (setting_key, setting_value) VALUES ('sms_all_pin_changed', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")
+        ->execute([date('Y-m-d H:i')]);
+    logActivity($pdo, currentUserId(), 'SMS send-to-all password changed', '');
+    jsonResponse(['success' => true, 'message' => 'Password-ka dirista dhammaan ardayda waa la beddelay.']);
+}
+
 // "Send Test Email" (kept for the optional Gmail setup in config/mail.php).
 if (($_POST['action'] ?? '') === 'test_mail') {
     $to = strtolower(trim($_POST['to'] ?? ''));

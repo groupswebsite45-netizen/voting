@@ -178,14 +178,15 @@ require_once __DIR__ . '/../includes/layout_start.php';
             </div>
             <div class="form-text">Fariin magaca ardayga ku jiro waxaa loo diraa arday kasta gooni, sidaas darteed arday lambar wadaaga mid walba fariintiisa ayuu helaa (SMS kasta waa la xisaabiyaa). Fariin aan magac lahayn hal mar ayaa loo diraa lambar kasta.</div>
             <div id="prevAlert" class="mt-3"></div>
-            <button class="btn btn-outline-success w-100 mt-2" id="btnPreview"><i class="bi bi-eye"></i> Hubi: sida ay u baxayso (lacag kuma baxayso)</button>
+            <button class="btn btn-outline-success w-100 mt-2" id="btnPreview"><i class="bi bi-eye"></i> Eeg fariinta ka hor intaanad dirin</button>
+            <div class="form-text text-center mt-1"><i class="bi bi-info-circle"></i> Badhankan <strong>SMS ma dirayo</strong>. Wuxuu kaliya ku tusayaa inta qof iyo inta SMS ah, iyo sida fariintu ugu muuqanayso ardayga. Dirista dhabta ah waa badhanka cagaaran ee soo baxaya kadib.</div>
         </div>
 
         <!-- 3. Check it -->
         <div class="d-none" id="checkWrap">
             <div class="d-flex justify-content-between align-items-center mb-2">
-                <h6 class="fw-bold mb-0"><i class="bi bi-clipboard-check"></i> 3. Hubi</h6>
-                <button class="btn btn-sm btn-link text-decoration-none" id="btnEdit"><i class="bi bi-arrow-left"></i> Wax ka beddel</button>
+                <h6 class="fw-bold mb-0"><i class="bi bi-clipboard-check"></i> 3. Fariinta sida ay u baxayso (weli lama dirin)</h6>
+                <button class="btn btn-sm btn-link text-decoration-none" id="btnEdit"><i class="bi bi-arrow-left"></i> Dib u noqo oo wax ka beddel</button>
             </div>
             <div class="sms-step p-3 p-md-4 mb-3">
                 <div class="chk-grid" id="chkGrid"></div>
@@ -384,10 +385,10 @@ $("btnPreview").addEventListener("click", async () => {
     preview = res;
     const k = (key, v, sub) => `<div><div class="k">${key}</div><div class="v">${v}</div><div class="s">${sub}</div></div>`;
     $("chkGrid").innerHTML =
-        k("Cidda", res.students, esc(res.label)) +
-        k("Fariimo", res.recipients, res.phones + " lambar telephone") +
-        k("SMS-yada", res.sms, "credit-ka ayaa laga jarayaa") +
-        k("Habka", res.mode === "test" ? "Test" : "Hormuud", res.mode === "test" ? "SMS dhab ah lama dirayo" : "SMS dhab ah");
+        k("Inta qof", res.students, esc(res.label)) +
+        k("Inta fariin", res.recipients, "loo dirayo " + res.phones + " lambar") +
+        k("SMS laga jarayo", res.sms, balance !== null ? "package-ka (kuu haray " + balance.toLocaleString("en-US") + ")" : "package-ka") +
+        k("Nooca", res.mode === "test" ? "Tijaabo" : "Dhab ah", res.mode === "test" ? "SMS dhab ah lama dirayo" : "SMS-ku wuxuu gaarayaa ardayda");
     const notEnough = balance !== null && res.mode !== "test" && res.sms > balance;
     const warns = [];
     if (res.no_phone) warns.push(`<i class="bi bi-exclamation-triangle"></i> ${res.no_phone} arday lambar telephone sax ah ma laha, looma diri doono.`);

@@ -61,7 +61,6 @@ require_once __DIR__ . '/../includes/layout_start.php';
                     <div class="mb-3">
                         <label class="form-label">Position</label>
                         <select name="position_title" id="u_position" class="form-select">
-                            <option value="">Social Affairs Officer (no specific position)</option>
                             <?php foreach (adminPositions() as $p): ?><option value="<?= e($p) ?>"><?= e($p) ?></option><?php endforeach; ?>
                         </select>
                         <div class="form-text">Shown to this user in their sidebar and profile.</div>
@@ -123,7 +122,8 @@ function editAdmin(id) {
     document.getElementById("u_username").value = r.username;
     document.getElementById("u_username").readOnly = true;
     document.getElementById("u_full_name").value = r.full_name || "";
-    document.getElementById("u_position").value = r.position_title || "";
+    document.getElementById("u_position").value = r.position_title || "Social Affairs Office";
+    if (!document.getElementById("u_position").value) document.getElementById("u_position").selectedIndex = 0;
     document.getElementById("u_phone").value = r.phone ? "0" + r.phone : "";
     document.getElementById("u_status").value = r.status;
     document.getElementById("u_pwNote").classList.add("d-none");

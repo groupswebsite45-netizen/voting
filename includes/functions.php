@@ -332,7 +332,7 @@ function adminDefaultPassword(string $username, string $adminId): string
 
 function adminPositions(): array
 {
-    return ['University Elections Commissioner', 'Vice Commissioner', 'Secretary', 'Director General', 'Technical Director'];
+    return ['Social Affairs Office', 'Director'];
 }
 
 function defaultAvatarUrl(?string $gender): string

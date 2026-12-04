@@ -128,6 +128,24 @@ function hormuudToken(PDO $pdo, bool $fresh = false): ?string
     return $j['access_token'];
 }
 
+/**
+ * SMS left in the Hormuud package (POST /api/checkbalance, service=smsapi -> {"balance":"1662"}).
+ * Checking costs nothing. Returns null when it cannot be read (error in smsLastError()).
+ */
+function hormuudBalance(PDO $pdo, bool $retried = false): ?int
+{
+    $token = hormuudToken($pdo, $retried);
+    if (!$token) return null;
+    [$code, $body] = smsHttp(rtrim(HORMUUD_API_URL, '/') . '/api/checkbalance', json_encode(['service' => 'smsapi']),
+        ['Content-Type: application/json', 'Authorization: Bearer ' . $token]);
+    if ($code === 401 && !$retried) return hormuudBalance($pdo, true);   // token expired / revoked
+    $j = json_decode($body, true);
+    if ($code === 200 && isset($j['balance']) && is_numeric($j['balance'])) return (int) $j['balance'];
+    $GLOBALS['SMS_LAST_ERROR'] = $code === 0 ? 'Cannot reach smsapi.hormuud.com: ' . $body : 'Hormuud balance (HTTP ' . $code . '): ' . mb_substr($body, 0, 150);
+    error_log('hormuudBalance: ' . $GLOBALS['SMS_LAST_ERROR']);
+    return null;
+}
+
 /** POST /api/SendSMS with the Bearer token (one retry with a new token if it was rejected). */
 function hormuudSend(PDO $pdo, string $phone, string $text, bool $retried = false): bool
 {

@@ -30,7 +30,7 @@ if ($action === 'create' || $action === 'update') {
     if ($id === 0 && !preg_match('/^[A-Za-z0-9._-]{3,50}$/', $username)) {
         jsonResponse(['success' => false, 'message' => 'Username must be 3-50 characters (letters, numbers, dot, dash, underscore).'], 422);
     }
-    if ($position !== '' && !in_array($position, adminPositions(), true)) {
+    if (!in_array($position, adminPositions(), true)) {
         jsonResponse(['success' => false, 'message' => 'Please choose a valid position.'], 422);
     }
     if (!$phone) {

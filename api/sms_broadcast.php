@@ -136,6 +136,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         $rows = array_map(fn($x) => $x + ['phone_fmt' => formatPhone($x['phone'])], $r->fetchAll());
         jsonResponse(['success' => true, 'broadcast' => $b, 'recipients' => $rows]);
     }
+    if ($action === 'balance') {   // SMS left in the Hormuud package (free to check)
+        session_write_close();
+        if (smsMode() !== 'hormuud') jsonResponse(['success' => true, 'mode' => smsMode(), 'balance' => null]);
+        $bal = hormuudBalance($pdo);
+        if ($bal === null) jsonResponse(['success' => false, 'mode' => 'hormuud', 'message' => 'Lama heli karo tirada SMS-ka: ' . smsLastError()]);
+        jsonResponse(['success' => true, 'mode' => 'hormuud', 'balance' => $bal, 'checked_at' => date('H:i')]);
+    }
     if ($action === 'active') {   // a broadcast still sending (e.g. after a page reload)
         $b = $pdo->query("SELECT * FROM sms_broadcasts WHERE status = 'Sending' ORDER BY id DESC LIMIT 1")->fetch();
         jsonResponse(['success' => true, 'progress' => $b ? bcProgress($b) : null]);

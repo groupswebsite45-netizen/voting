@@ -63,6 +63,13 @@ require_once __DIR__ . '/../includes/layout_start.php';
 .out-msg .who { font-size: .78rem; color: var(--sjs-text-muted); display: flex; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
 .out-msg .txt { white-space: pre-wrap; margin-top: .3rem; }
 .sending-card { border: 1px solid var(--sjs-green); border-radius: 16px; background: rgba(30,126,52,.05); }
+.bal-card { border: 1px solid rgba(30,126,52,.25); border-radius: 16px; background: rgba(30,126,52,.06); }
+.bal-card .ic { width: 46px; height: 46px; border-radius: 12px; display: grid; place-items: center; background: var(--sjs-green); color: #fff; font-size: 1.3rem; flex-shrink: 0; }
+.bal-card .t { font-size: .78rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--sjs-text-muted); }
+.bal-card .v { font-size: 1.7rem; font-weight: 800; line-height: 1.2; }
+.bal-card .s { font-size: .78rem; color: var(--sjs-text-muted); }
+.bal-card.low { border-color: rgba(220,53,69,.45); background: rgba(220,53,69,.06); }
+.bal-card.low .ic { background: #dc3545; }
 .cand-list { max-height: 320px; overflow-y: auto; border: 1px solid var(--sjs-border); border-radius: 12px; }
 .cand-list label { display: flex; align-items: center; gap: .6rem; padding: .55rem .9rem; margin: 0; cursor: pointer; border-bottom: 1px solid var(--sjs-border); }
 .cand-list label:last-child { border-bottom: 0; }
@@ -72,6 +79,16 @@ require_once __DIR__ . '/../includes/layout_start.php';
 .cand-list .ph { margin-left: auto; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .78rem; white-space: nowrap; }
 .hist-msg { max-width: 340px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>
+
+<div class="bal-card p-3 mb-3 d-flex align-items-center gap-3 flex-wrap" id="balCard">
+    <div class="ic"><i class="bi bi-wallet2"></i></div>
+    <div class="flex-grow-1">
+        <div class="t">SMS Package (Hormuud) — SMS-ka kuu haray</div>
+        <div class="v" id="balValue"><span class="spinner-border spinner-border-sm text-success"></span></div>
+        <div class="s" id="balNote"></div>
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-success" id="btnBal" title="Cusboonaysii"><i class="bi bi-arrow-clockwise"></i> Cusboonaysii</button>
+</div>
 
 <p class="text-muted mb-3">Dooro cidda loo dirayo, qor fariinta, kadibna hubi sida ay u baxayso <strong>kahor intaan la dirin</strong>.</p>
 
@@ -232,6 +249,32 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt
 const msg = $("msg");
 let preview = null;
 
+// ---------- SMS package balance (Hormuud, free to check) ----------
+let balance = null;
+async function loadBalance() {
+    const btn = $("btnBal"); btn.disabled = true;
+    $("balValue").innerHTML = `<span class="spinner-border spinner-border-sm text-success"></span>`;
+    const res = await SJS.api(API + "?action=balance");
+    btn.disabled = false;
+    $("balCard").classList.remove("low");
+    if (res.success && res.mode !== "hormuud") {
+        balance = null;
+        $("balValue").textContent = "Test mode";
+        $("balNote").textContent = "SMS dhab ah lama dirayo, sidaas darteed package lama isticmaalayo.";
+    } else if (res.success) {
+        balance = +res.balance;
+        $("balValue").textContent = balance.toLocaleString("en-US") + " SMS";
+        $("balNote").textContent = "La hubiyay " + res.checked_at + (balance < 100 ? " — package-ku wuu dhammaanayaa, ku shubo." : "");
+        $("balCard").classList.toggle("low", balance < 100);
+    } else {
+        balance = null;
+        $("balValue").textContent = "—";
+        $("balNote").textContent = res.message || "Lama heli karo tirada SMS-ka.";
+    }
+}
+$("btnBal").addEventListener("click", loadBalance);
+loadBalance();
+
 // ---------- 1. audience: faculty -> batch ----------
 const fac = $("audFac"), bat = $("audBat");
 function fillBatches() {
@@ -345,8 +388,13 @@ $("btnPreview").addEventListener("click", async () => {
         k("Fariimo", res.recipients, res.phones + " lambar telephone") +
         k("SMS-yada", res.sms, "credit-ka ayaa laga jarayaa") +
         k("Habka", res.mode === "test" ? "Test" : "Hormuud", res.mode === "test" ? "SMS dhab ah lama dirayo" : "SMS dhab ah");
-    $("noPhoneWarn").classList.toggle("d-none", !res.no_phone);
-    $("noPhoneWarn").innerHTML = `<i class="bi bi-exclamation-triangle"></i> ${res.no_phone} arday lambar telephone sax ah ma laha, looma diri doono.`;
+    const notEnough = balance !== null && res.mode !== "test" && res.sms > balance;
+    const warns = [];
+    if (res.no_phone) warns.push(`<i class="bi bi-exclamation-triangle"></i> ${res.no_phone} arday lambar telephone sax ah ma laha, looma diri doono.`);
+    if (notEnough) warns.push(`<i class="bi bi-wallet2"></i> <strong>Package-ku kuma filna:</strong> fariintan waxay u baahan tahay ${res.sms} SMS, adigu waxaa kuu haray ${balance}. Package-ka ku shubo, ama cidda yaree.`);
+    $("noPhoneWarn").classList.toggle("d-none", !warns.length);
+    $("noPhoneWarn").innerHTML = warns.join("<br>");
+    $("btnSend").disabled = notEnough;
     const first = res.samples[0];
     $("encInfo").textContent = (first.encoding === "GSM" ? "GSM — 160 xaraf hal SMS" : "Unicode — 70 xaraf hal SMS");
     $("samples").innerHTML = res.samples.map(x => `<div class="out-msg"><div class="who"><span><strong>${esc(x.phone)}</strong> · ${esc(x.names)}</span><span>${x.chars} xaraf · ${x.parts} SMS</span></div><div class="txt">${esc(x.text)}</div></div>`).join("")
@@ -390,7 +438,7 @@ async function run(p) {
         if (res.busy) await new Promise(r => setTimeout(r, 1500));
     }
     if (running === p.id) running = null;
-    loadHistory();
+    loadHistory(); loadBalance();
     if (p.status === "Done") SJS.toast(`Waa la diray: ${p.sent} fariin` + (p.failed ? `, ${p.failed} fashilmay` : ""), p.failed ? "warning" : "success");
 }
 $("btnStop").addEventListener("click", async () => {

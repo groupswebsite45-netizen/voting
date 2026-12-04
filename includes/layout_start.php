@@ -67,6 +67,11 @@ if ($role === 'admin') {
     }
     $__profileUrl  = "$__base/admin/profile.php";
     $__settingsUrl = "$__base/admin/settings.php";
+    // Director: view only — the dashboard and the three result pages (see enforceDirectorScope()).
+    if (isDirector()) {
+        $__nav = array_slice($__nav, 0, 3);
+        $__settingsUrl = $__profileUrl;
+    }
 } elseif ($role === 'student') {
     $__nav = [
         ['heading' => 'Main'],
@@ -150,7 +155,7 @@ if ($role === 'admin') {
     }
     $__activeStudents = (int) $pdo->query("SELECT COUNT(*) FROM students WHERE status='Active'")->fetchColumn();
     $__markedToday = (int) $pdo->query("SELECT COUNT(DISTINCT student_id) FROM attendance WHERE attendance_date = CURDATE()")->fetchColumn();
-    if ($__activeStudents > $__markedToday) {
+    if ($__activeStudents > $__markedToday && !isDirector()) {
         $__notifs[] = ['icon' => 'calendar-x', 'text' => ($__activeStudents - $__markedToday) . " students have no attendance recorded today", 'href' => "$__base/admin/attendance_take.php"];
     }
 }
@@ -273,7 +278,7 @@ try {
             </div>
 
             <div class="topbar-center d-none d-md-block">
-                <?php if ($role === 'admin'): ?>
+                <?php if ($role === 'admin' && !isDirector()): ?>
                 <form class="global-search" id="globalSearchForm" role="search" autocomplete="off">
                     <i data-lucide="search"></i>
                     <input type="search" id="globalSearch" placeholder="Search students, candidates, faculties..." aria-label="Search">

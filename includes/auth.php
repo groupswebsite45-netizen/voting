@@ -167,7 +167,44 @@ function requireLogin(): void
     if (!isLoggedIn()) {
         redirect(BASE_URL . '/auth/login.php');
     }
+    enforceDirectorScope();
     // Forced password-change-on-first-login is disabled for now (enforcePasswordChange() below).
+}
+
+/** Pages a Director may open (view only): the dashboard, the three result pages and their own profile. */
+const DIRECTOR_PAGES = ['/admin/dashboard.php', '/admin/results.php', '/admin/result_paper.php', '/admin/result_poster.php',
+                        '/admin/profile.php', '/auth/change_password.php', '/auth/logout.php'];
+
+/** A Social Affairs user whose Position is "Director": sees the results only, changes nothing. */
+function isDirector(): bool
+{
+    global $pdo;
+    static $cache = [];
+    $uid = currentUserId();
+    if (currentRole() !== 'admin' || !$uid) return false;
+    if (!array_key_exists($uid, $cache)) {
+        $q = $pdo->prepare('SELECT position_title FROM users WHERE id = ?');
+        $q->execute([$uid]);
+        $cache[$uid] = $q->fetchColumn() === 'Director';
+    }
+    return $cache[$uid];
+}
+
+/** Keeps a Director inside DIRECTOR_PAGES: any other page or API answers 403. */
+function enforceDirectorScope(): void
+{
+    if (!isDirector()) return;
+    $script = str_replace('\\', '/', $_SERVER['SCRIPT_NAME'] ?? '');
+    foreach (DIRECTOR_PAGES as $p) {
+        if (str_ends_with($script, $p)) return;
+    }
+    if (isApiRequest() || str_contains($script, '/api/')) {
+        jsonResponse(['success' => false, 'message' => 'The Director can only view the dashboard and the results.'], 403);
+    }
+    http_response_code(403);
+    die('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><div style="font-family:system-ui;max-width:520px;margin:15vh auto;padding:0 16px;text-align:center">'
+        . '<h2>Lama ogola</h2><p>Director-ku wuxuu arki karaa oo kaliya Dashboard-ka, Live Results, Result Paper iyo Result Poster.</p>'
+        . '<p><a href="' . e(BASE_URL) . '/admin/dashboard.php">&larr; Ku noqo Dashboard-ka</a></p></div>');
 }
 
 /**

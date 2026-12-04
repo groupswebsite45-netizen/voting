@@ -198,6 +198,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
             </div>
             <div class="test-row mb-3">
                 <div class="fw-semibold small mb-2"><i class="bi bi-phone"></i> Tijaabi kahor: u dir hal fariin lambar adiga kuu gaar ah</div>
+                <div class="form-text mt-0 mb-2">Tijaabada magac tusaale ah ayaa la isticmaalayaa (<strong>Axmed Maxamed Cali</strong>, B00000000), ee ma aha xogta arday dhab ah. 1 SMS ayaa laga jarayaa package-ka.</div>
                 <div class="d-flex gap-2">
                     <input type="tel" class="form-control" id="testPhone" placeholder="Telephone number" maxlength="16" inputmode="tel" style="max-width:260px">
                     <button class="btn btn-outline-success" id="btnTest"><i class="bi bi-send"></i> U dir tijaabo</button>

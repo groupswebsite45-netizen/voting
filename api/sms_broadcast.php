@@ -163,11 +163,20 @@ if ($action === 'preview' || $action === 'create' || $action === 'test_send') {
     [$rows, $students, $noPhone] = bcBuild($pdo, $a[0], $a[1], $message, $a[3]);
     if (!$rows) jsonResponse(['success' => false, 'message' => $a[3] ? 'Musharax lambar telephone leh lagama helin kuwa aad dooratay.' : 'Arday lambar telephone leh lagama helin cidda aad dooratay.'], 422);
 
-    // One test SMS to a number of the sender's own (the text as the first student gets it).
+    // One test SMS to a number of the sender's own. It carries SAMPLE details (Axmed Maxamed Cali), never a
+    // real student's name or Student ID, so no one's data reaches the tester's phone.
     if ($action === 'test_send') {
         $to = normalizePhone($_POST['phone'] ?? '');
         if (!$to) jsonResponse(['success' => false, 'message' => 'Geli lambar telephone sax ah.'], 422);
-        if (!sendSms($pdo, $to, $rows[0]['text'])) jsonResponse(['success' => false, 'message' => 'Lama diri karo: ' . smsLastError()], 422);
+        $sample = mb_substr(strtr($message, [
+            '{student_name}' => 'Axmed Maxamed Cali',
+            '{first_name}' => 'Axmed',
+            '{student_id}' => 'B00000000',
+            '{faculty}' => 'SC',
+            '{position}' => 'Guddoomiye',
+            '{date}' => date('d/m/Y'),
+        ]), 0, 480);
+        if (!sendSms($pdo, $to, $sample)) jsonResponse(['success' => false, 'message' => 'Lama diri karo: ' . smsLastError()], 422);
         logActivity($pdo, currentUserId(), 'Send SMS test', $to);
         jsonResponse(['success' => true, 'message' => smsMode() === 'test'
             ? 'Test mode: fariinta waxaa lagu kaydiyay SMS Outbox (SMS dhab ah lama dirin).'

@@ -27,6 +27,16 @@ function smsParts(string $text): array
 /** The chosen audience from the request: [where SQL, params, label, candidate ids] or an error string. */
 function bcAudience(PDO $pdo): array|string
 {
+    // One student, by Student ID.
+    if (isset($_POST['student_code'])) {
+        $code = strtoupper(trim((string) $_POST['student_code']));
+        if ($code === '') return 'Geli Student ID-ga ardayga.';
+        $q = $pdo->prepare('SELECT student_id, student_name FROM students WHERE student_id = ? LIMIT 1');
+        $q->execute([$code]);
+        $st = $q->fetch();
+        if (!$st) return 'Arday Student ID-gan leh lama helin.';
+        return [' AND s.student_id = ?', [$st['student_id']], mb_substr('Arday: ' . $st['student_name'] . ' (' . $st['student_id'] . ')', 0, 255), []];
+    }
     if (isset($_POST['candidates']) || !empty($_POST['candidates_mode'])) {
         $ids = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['candidates'] ?? [])))));
         if (!$ids) return 'Dooro ugu yaraan hal musharax.';
@@ -143,6 +153,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         if ($bal === null) jsonResponse(['success' => false, 'mode' => 'hormuud', 'message' => 'Lama heli karo tirada SMS-ka: ' . smsLastError()]);
         jsonResponse(['success' => true, 'mode' => 'hormuud', 'balance' => $bal, 'checked_at' => date('H:i')]);
     }
+    if ($action === 'find_student') {   // "Hal arday": look a student up by Student ID (exact first, else up to 6 that start with it)
+        $q = strtoupper(trim((string) ($_GET['q'] ?? '')));
+        if (mb_strlen($q) < 2) jsonResponse(['success' => true, 'data' => []]);
+        $sql = "SELECT s.student_id, s.student_name, s.status, c.code AS faculty, b.name AS batch, u.phone
+                FROM students s JOIN classes c ON c.id = s.class_id LEFT JOIN batches b ON b.id = s.batch_id LEFT JOIN users u ON u.id = s.user_id ";
+        $st = $pdo->prepare($sql . 'WHERE s.student_id = ? LIMIT 1');
+        $st->execute([$q]);
+        $rows = $st->fetchAll();
+        if (!$rows) {
+            $st = $pdo->prepare($sql . "WHERE s.student_id LIKE ? ORDER BY s.student_id LIMIT 6");
+            $st->execute([str_replace(['%', '_'], ['\%', '\_'], $q) . '%']);
+            $rows = $st->fetchAll();
+        }
+        $rows = array_map(function ($r) {
+            $ph = normalizePhone((string) $r['phone']);
+            return ['student_id' => $r['student_id'], 'name' => $r['student_name'], 'faculty' => $r['faculty'], 'batch' => $r['batch'] ?: '',
+                    'active' => $r['status'] === 'Active', 'phone' => $ph ? formatPhone($ph) : ''];
+        }, $rows);
+        jsonResponse(['success' => true, 'data' => $rows]);
+    }
     if ($action === 'active') {   // a broadcast still sending (e.g. after a page reload)
         $b = $pdo->query("SELECT * FROM sms_broadcasts WHERE status = 'Sending' ORDER BY id DESC LIMIT 1")->fetch();
         jsonResponse(['success' => true, 'progress' => $b ? bcProgress($b) : null]);
@@ -193,8 +223,8 @@ if ($action === 'preview' || $action === 'create' || $action === 'test_send') {
                       'no_phone' => $noPhone, 'sms' => $sms, 'samples' => $samples, 'mode' => smsMode()]);
     }
 
-    // A notice to ALL students needs the "send to all" password (General Settings); 5 wrong tries lock it for 15 minutes.
-    if (!empty($_POST['all'])) {
+    // Every send needs the SMS password (General Settings); 5 wrong tries lock it for 15 minutes.
+    {
         $lock = $_SESSION['sms_pin_lock'] ?? ['n' => 0, 'until' => 0];
         if ($lock['until'] > time()) {
             jsonResponse(['success' => false, 'message' => 'Password khaldan ayaa marar badan la galiyay. Isku day ' . (int) ceil(($lock['until'] - time()) / 60) . ' daqiiqo kadib.'], 429);
@@ -204,7 +234,7 @@ if ($action === 'preview' || $action === 'create' || $action === 'test_send') {
             if ($lock['n'] >= 5) $lock = ['n' => 0, 'until' => time() + 15 * 60];
             $_SESSION['sms_pin_lock'] = $lock;
             logActivity($pdo, currentUserId(), 'Send SMS wrong password', $a[2]);
-            jsonResponse(['success' => false, 'pin' => true, 'message' => 'Password-ka dirista dhammaan ardayda waa khalad.'], 422);
+            jsonResponse(['success' => false, 'pin' => true, 'message' => 'Password-ka dirista SMS-ka waa khalad.'], 422);
         }
         unset($_SESSION['sms_pin_lock']);
     }

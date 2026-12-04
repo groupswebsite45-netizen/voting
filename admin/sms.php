@@ -113,6 +113,14 @@ require_once __DIR__ . '/../includes/layout_start.php';
                 <label class="btn btn-outline-success" for="modeStudents"><i class="bi bi-mortarboard"></i> Ardayda</label>
                 <input type="radio" class="btn-check" name="audMode" id="modeCands" value="candidates">
                 <label class="btn btn-outline-success" for="modeCands"><i class="bi bi-person-badge"></i> Musharaxiinta <span class="badge text-bg-light border ms-1"><?= count($candList) ?></span></label>
+                <input type="radio" class="btn-check" name="audMode" id="modeOne" value="one">
+                <label class="btn btn-outline-success" for="modeOne"><i class="bi bi-person"></i> Hal arday</label>
+            </div>
+            <div id="audOne" class="d-none">
+                <label class="form-label fw-semibold small text-uppercase text-muted mb-1" for="oneId">Student ID</label>
+                <input type="text" class="form-control" id="oneId" placeholder="Tusaale: B00017802" maxlength="30" autocomplete="off" style="max-width:320px;text-transform:uppercase">
+                <div class="form-text">Geli Student ID-ga, ardaygu hoos ayuu ka soo muuqanayaa.</div>
+                <div class="cand-list mt-2 d-none" id="oneList"></div>
             </div>
             <div id="audCands" class="d-none">
                 <?php if (!$candList): ?>
@@ -205,10 +213,10 @@ require_once __DIR__ . '/../includes/layout_start.php';
                 </div>
                 <div class="small mt-2" id="testResult"></div>
             </div>
-            <div class="test-row mb-3 d-none" id="pinWrap">
-                <label class="fw-semibold small mb-2 d-block" for="sendPin"><i class="bi bi-shield-lock"></i> Password-ka dirista dhammaan ardayda</label>
+            <div class="test-row mb-3" id="pinWrap">
+                <label class="fw-semibold small mb-2 d-block" for="sendPin"><i class="bi bi-shield-lock"></i> Password-ka dirista SMS-ka</label>
                 <input type="password" class="form-control" id="sendPin" inputmode="numeric" maxlength="8" autocomplete="off" placeholder="••••" style="max-width:260px">
-                <div class="form-text">Fariinta waxay gaaraysaa <strong>dhammaan ardayda</strong>, sidaas darteed password-ka geli. Waxaa lagu beddelaa General Settings.</div>
+                <div class="form-text">Fariin kasta oo la dirayo password ayay u baahan tahay. Waxaa lagu beddelaa General Settings.</div>
                 <div class="small text-danger mt-1" id="pinError"></div>
             </div>
             <button class="btn btn-success btn-lg w-100 mb-3" id="btnSend"><i class="bi bi-send"></i> <span id="sendBtnText">U dir</span></button>
@@ -310,9 +318,11 @@ function fillCands() {
 }
 const chosenCands = () => candBox ? [...candBox.querySelectorAll(".cand-chk:checked")].map(x => x.value) : [];
 function setMode() {
-    const c = mode() === "candidates";
-    $("audStudents").classList.toggle("d-none", c);
+    const c = mode() === "candidates", one = mode() === "one";
+    $("audStudents").classList.toggle("d-none", c || one);
     $("audCands").classList.toggle("d-none", !c);
+    $("audOne").classList.toggle("d-none", !one);
+    if (one) $("oneId").focus();
     document.querySelectorAll(".cand-only").forEach(x => x.classList.toggle("d-none", !c));
     summary(); invalidate();
 }
@@ -325,7 +335,33 @@ if (posSel) {
     fillCands();
 }
 
+// ---------- 1c. audience: one student by Student ID ----------
+let oneStudent = null, oneTimer = null;
+function renderOne(list) {
+    const box = $("oneList");
+    box.classList.toggle("d-none", !list);
+    if (!list) return;
+    if (!list.length) { box.innerHTML = `<div class="p-3 text-muted small"><i class="bi bi-search"></i> Arday Student ID-gan leh lama helin.</div>`; return; }
+    box.innerHTML = list.map((r, i) => `<label><input type="radio" name="oneStu" class="form-check-input mt-0" value="${i}" ${r.phone && r.active ? "" : "disabled"} ${list.length === 1 && r.phone && r.active ? "checked" : ""}>
+        <span><span class="nm">${esc(r.name)}</span><br><span class="ps">${esc(r.student_id)} · ${esc(r.faculty)}${r.batch ? " · " + esc(r.batch) : ""}${r.active ? "" : " · <span class=\"text-danger\">Inactive</span>"}</span></span>
+        <span class="ph ${r.phone ? "" : "text-warning"}">${r.phone ? esc(r.phone) : "telephone ma leh"}</span></label>`).join("");
+    box.querySelectorAll('input[name="oneStu"]').forEach(x => x.addEventListener("change", () => { oneStudent = list[+x.value]; summary(); invalidate(); }));
+    oneStudent = list.length === 1 && list[0].phone && list[0].active ? list[0] : null;
+}
+$("oneId").addEventListener("input", function () {
+    oneStudent = null; summary(); invalidate();
+    clearTimeout(oneTimer);
+    const q = this.value.trim();
+    if (q.length < 2) { renderOne(null); return; }
+    oneTimer = setTimeout(async () => {
+        const res = await SJS.api(API + "?action=find_student&q=" + encodeURIComponent(q));
+        if (this.value.trim() !== q) return;          // typed on meanwhile
+        renderOne(res.success ? res.data : []); summary();
+    }, 300);
+});
+
 function selection() {
+    if (mode() === "one") return { one: oneStudent ? oneStudent.student_id : "", all: false, fac: [], bat: [] };
     if (mode() === "candidates") return { cands: chosenCands(), all: false, fac: [], bat: [] };
     if (fac.value === "all") return { all: true, fac: [], bat: [] };
     if (bat.value === "all") return { all: false, fac: [fac.value], bat: [] };
@@ -333,6 +369,10 @@ function selection() {
 }
 function summary() {
     let label, n;
+    if (mode() === "one") {
+        $("audSummary").innerHTML = `<div class="ic"><i class="bi bi-person-fill"></i></div><div><div class="t">Fariintu waxay gaaraysaa</div><div class="v">${oneStudent ? esc(oneStudent.name) + " · " + esc(oneStudent.student_id) + " · " + esc(oneStudent.phone) : "Weli arday lama dooran"}</div></div>`;
+        return;
+    }
     if (mode() === "candidates") {
         const k = chosenCands().length;
         const pos = posSel && posSel.value !== "all" ? posSel.selectedOptions[0].textContent.replace(/ \(\d+\)$/, "") : "Dhammaan jagooyinka";
@@ -382,7 +422,8 @@ function formData(action) {
     fd.append("action", action); fd.append("message", msg.value);
     if (s.cands) { fd.append("candidates_mode", "1"); s.cands.forEach(id => fd.append("candidates[]", id)); }
     if (s.all) fd.append("all", "1");
-    if (s.all && action === "create") fd.append("send_pin", $("sendPin").value);
+    if (s.one !== undefined) fd.append("student_code", s.one);
+    if (action === "create") fd.append("send_pin", $("sendPin").value);
     s.fac.forEach(id => fd.append("faculties[]", id)); s.bat.forEach(id => fd.append("batches[]", id));
     return fd;
 }
@@ -409,8 +450,7 @@ $("btnPreview").addEventListener("click", async () => {
     $("noPhoneWarn").classList.toggle("d-none", !warns.length);
     $("noPhoneWarn").innerHTML = warns.join("<br>");
     $("btnSend").disabled = notEnough;
-    const needPin = selection().all;
-    $("pinWrap").classList.toggle("d-none", !needPin); $("sendPin").value = ""; $("pinError").textContent = "";
+    $("pinWrap").classList.remove("d-none"); $("sendPin").value = ""; $("pinError").textContent = "";
     const first = res.samples[0];
     $("encInfo").textContent = (first.encoding === "GSM" ? "GSM — 160 xaraf hal SMS" : "Unicode — 70 xaraf hal SMS");
     $("samples").innerHTML = res.samples.map(x => `<div class="out-msg"><div class="who"><span><strong>${esc(x.phone)}</strong> · ${esc(x.names)}</span><span>${x.chars} xaraf · ${x.parts} SMS</span></div><div class="txt">${esc(x.text)}</div></div>`).join("")
@@ -425,7 +465,7 @@ $("btnEdit").addEventListener("click", () => { invalidate(); msg.focus(); });
 let running = null;
 $("btnSend").addEventListener("click", () => {
     if (!preview) return;
-    if (selection().all && !/^\d{4,8}$/.test($("sendPin").value)) { $("pinError").textContent = "Geli password-ka dirista dhammaan ardayda."; $("sendPin").focus(); return; }
+    if (!/^\d{4,8}$/.test($("sendPin").value)) { $("pinError").textContent = "Geli password-ka dirista SMS-ka."; $("sendPin").focus(); return; }
     SJS.confirmAction(`Ma hubtaa inaad u dirto ${preview.recipients} fariin (${preview.sms} SMS) — ${preview.label}? Marka la diro dib looma soo celin karo.`, async () => {
         $("btnSend").disabled = true;
         const res = await SJS.api(API, { method: "POST", body: formData("create") });

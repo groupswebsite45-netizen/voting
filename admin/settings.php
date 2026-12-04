@@ -66,8 +66,8 @@ require_once __DIR__ . '/../includes/layout_start.php';
 
 <div class="card rounded-4 mt-3">
     <div class="card-body">
-        <h6 class="fw-bold mb-1"><i class="bi bi-shield-lock"></i> Password-ka dirista SMS dhammaan ardayda</h6>
-        <p class="text-muted small mb-2">Marka fariin loo dirayo <strong>dhammaan ardayda</strong> (bogga Send SMS), password-kan ayaa la weydiinayaa ka hor dirista, si aan fariin si khalad ah ama cid aan loo ogolayn ugu dirin dhammaan ardayda.</p>
+        <h6 class="fw-bold mb-1"><i class="bi bi-shield-lock"></i> Password-ka dirista SMS</h6>
+        <p class="text-muted small mb-2">Fariin kasta oo laga dirayo bogga <strong>Send SMS</strong> (dhammaan ardayda, kulliyad, batch, musharaxiinta ama hal arday) password-kan ayaa la weydiinayaa ka hor dirista, si aan fariin si khalad ah ama cid aan loo ogolayn loogu dirin ardayda.</p>
         <div class="small mb-3">
             <?php if (empty($settings['sms_all_pin_hash'])): ?>
                 <span class="badge bg-warning text-dark">Default</span> Hadda password-ku waa <strong><?= e(SMS_ALL_PIN_DEFAULT) ?></strong>. Beddel oo dooro mid adiga kuu gaar ah.

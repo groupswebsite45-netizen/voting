@@ -33,7 +33,7 @@ if (($_POST['action'] ?? '') === 'set_sms_pin') {
     $pdo->prepare("INSERT INTO system_settings (setting_key, setting_value) VALUES ('sms_all_pin_changed', ?) ON DUPLICATE KEY UPDATE setting_value = VALUES(setting_value)")
         ->execute([date('Y-m-d H:i')]);
     logActivity($pdo, currentUserId(), 'SMS send-to-all password changed', '');
-    jsonResponse(['success' => true, 'message' => 'Password-ka dirista dhammaan ardayda waa la beddelay.']);
+    jsonResponse(['success' => true, 'message' => 'Password-ka dirista SMS-ka waa la beddelay.']);
 }
 
 // "Send Test Email" (kept for the optional Gmail setup in config/mail.php).

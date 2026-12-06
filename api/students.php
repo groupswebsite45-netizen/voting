@@ -5,7 +5,7 @@
  * POST action=create|update|toggle|delete|mark_checked|set_password -> JSON {success,message}
  * Each listed student carries "issues": data the office still has to check/fix (Data Check filter):
  *   gender   - gender guessed at import, not confirmed yet
- *   phone_missing / phone_length / phone_not_hormuud - no valid 61/77 number (Sign Up cannot send the SMS)
+ *   phone_missing / phone_length / phone_not_hormuud - no valid 61/68/77 number (Sign Up cannot send the SMS)
  *   phone_shared - another student has the same number
  * A student is registered with: Student ID, Name, Gender, Faculty, Telephone, Batch.
  * The Voter ID is sequential (VSNUGM260001, ...). The picture is the default male / female image.
@@ -24,7 +24,7 @@ function studentIssues(array $r): array
     $p = (string) ($r['phone'] ?? '');
     if ($p === '') { $codes[] = 'phone_missing'; $text[] = 'No phone number'; }
     elseif (!preg_match('/^\d{9}$/', $p)) { $codes[] = 'phone_length'; $text[] = 'Phone has wrong length (' . $p . ')'; }
-    elseif (!normalizePhone($p)) { $codes[] = 'phone_not_hormuud'; $text[] = 'Not a valid Hormuud number'; }
+    elseif (!normalizePhone($p)) { $codes[] = 'phone_not_hormuud'; $text[] = 'Not a valid 061/068/077 number'; }
     if ($p !== '' && (int) ($r['phone_shared_with'] ?? 0) > 0) { $codes[] = 'phone_shared'; $text[] = 'Same phone as ' . (int) $r['phone_shared_with'] . ' other student(s)'; }
     return [$codes, implode('; ', $text)];
 }
@@ -186,7 +186,7 @@ if ($action === 'create' || $action === 'update') {
         if (!$current) jsonResponse(['success' => false, 'message' => 'Student not found.'], 404);
         $ownUserId = (int) $current['user_id'];
     }
-    // A new number must be a valid 61/77 number. An imported number that is not valid yet may be kept
+    // A new number must be a valid 61/68/77 number. An imported number that is not valid yet may be kept
     // unchanged, so the office can fix other details first (it stays in the Data Check list).
     if (!$phone) {
         if ($current && $phoneTyped !== '' && $phoneTyped === (string) $current['phone']) $phone = $phoneTyped;

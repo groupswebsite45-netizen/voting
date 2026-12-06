@@ -6,7 +6,7 @@
  * CSV columns: Student ID, Student Name, Gender, Gender Checked (0/1), Faculty Code, Faculty Name, Telephone, Batch
  *  - Faculties and batches are created when missing (batch "Batch-7" -> number 7, code "<FACULTY>-B7").
  *  - Students get sequential Voter IDs (VSNUGM26####) in file order and a login that is activated with Sign Up.
- *  - Data problems do NOT stop the import: a phone that is not 61/77, has a wrong length or is shared is kept
+ *  - Data problems do NOT stop the import: a phone that is not 61/68/77, has a wrong length or is shared is kept
  *    as it is, and a guessed gender (Gender Checked = 0) is kept "to check". They appear on the Students page
  *    under "Data Check" so the Social Affairs Office can fix them later.
  *  - A Student ID that already exists is skipped (reported at the end).

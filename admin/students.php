@@ -36,7 +36,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
                 <option value="">Data Check: All</option>
                 <option value="any">&#9888; Needs checking (any problem)</option>
                 <option value="gender">Gender to check</option>
-                <option value="phone_not_hormuud">Phone not Hormuud</option>
+                <option value="phone_not_hormuud">Phone not valid (061/068/077)</option>
                 <option value="phone_length">Phone wrong length</option>
                 <option value="phone_missing">No phone</option>
                 <option value="phone_shared">Same phone shared</option>
@@ -217,7 +217,7 @@ let studentsTable;
 const AVATAR = { Male: SJS.baseUrl + "/img/male_profile.jpg", Female: SJS.baseUrl + "/img/Female_profile.png" };
 const avatar = g => AVATAR[g] || AVATAR.Male;
 // Data problems found by the server (api/students.php -> issues).
-const ISSUE_LABEL = { gender: "Check gender", phone_missing: "No phone", phone_length: "Phone wrong length", phone_not_hormuud: "Not Hormuud", phone_shared: "Phone shared" };
+const ISSUE_LABEL = { gender: "Check gender", phone_missing: "No phone", phone_length: "Phone wrong length", phone_not_hormuud: "Not 061/068/077", phone_shared: "Phone shared" };
 const issueBadges = r => (r.issues || []).map(i => `<span class="badge chk-badge text-bg-warning me-1 mb-1" title="${esc(r.issue_text)}">${ISSUE_LABEL[i] || i}</span>`).join("");
 function updateCheckBanner() {
     const rows = studentsTable.rows().data().toArray(), bad = rows.filter(r => (r.issues || []).length);

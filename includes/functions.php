@@ -397,7 +397,7 @@ function emailUsedBy(PDO $pdo, string $email, int $exceptUserId = 0): ?string
 }
 
 /**
- * Hormuud mobile number -> stored form "61xxxxxxx" / "77xxxxxxx" (9 digits), or null when invalid.
+ * Mobile number (Hormuud 61/77, Somnet 68) -> stored form "61xxxxxxx" / "68xxxxxxx" / "77xxxxxxx" (9 digits), or null when invalid.
  * Accepts 615837586, 0615837586, 252615837586, +252 61 583 7586, 061-583-7586 ...
  */
 function normalizePhone(?string $raw): ?string
@@ -405,10 +405,10 @@ function normalizePhone(?string $raw): ?string
     $d = preg_replace('/\D/', '', (string) $raw);
     if (strlen($d) === 12 && str_starts_with($d, '252')) $d = substr($d, 3);
     if (strlen($d) === 10 && $d[0] === '0') $d = substr($d, 1);
-    return preg_match('/^(61|77)\d{7}$/', $d) ? $d : null;
+    return preg_match('/^(61|68|77)\d{7}$/', $d) ? $d : null;
 }
 
-/** The message shown when a phone number is not a valid Hormuud number. */
+/** The message shown when a phone number is not a valid 61/68/77 number. */
 const PHONE_RULE = 'Enter a valid telephone number.';
 
 /** Display form: 061 583 7586 */

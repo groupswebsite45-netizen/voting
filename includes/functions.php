@@ -324,12 +324,6 @@ function isSequentialDigits(string $d): bool
 }
 
 /** Positions on the University Elections Commission; shown instead of the plain "Admin" label. */
-/** Default admin password: the username followed by the last 4 digits of the Admin ID (e.g. najka6097). */
-function adminDefaultPassword(string $username, string $adminId): string
-{
-    return $username . substr($adminId, -4);
-}
-
 function adminPositions(): array
 {
     return ['Social Affairs Office', 'Director'];
@@ -589,7 +583,7 @@ function statusBadge(string $status): string
     return '<span class="badge bg-' . $color . '">' . e($status) . '</span>';
 }
 
-/** Student passwords: exactly 5 digits (e.g. 48261), not a run like 12345 / 67890 / 54321, not one digit repeated. */
+/** Passwords for every account (students and staff): exactly 5 digits (e.g. 48261), not a run like 12345 / 67890 / 54321, not one digit repeated. */
 const STUDENT_PASSWORD_RULE = 'Password-ku waa inuu ahaadaa 5 lambar oo keliya (tusaale 48261). Lambarro isku xiga (12345, 67890, 54321) ama isku mid ah (11111) lama oggola.';
 
 /** The problem with a student password, or null when it is acceptable. */
@@ -602,7 +596,7 @@ function studentPasswordProblem(string $new, ?string $confirm = null): ?string
     return null;
 }
 
-/** A random acceptable 5-digit student password (for the office "Set Password" button). */
+/** A random acceptable 5-digit password (office "Set Password" for students, new / reset staff accounts). */
 function randomStudentPassword(): string
 {
     do { $p = str_pad((string) random_int(0, 99999), 5, '0', STR_PAD_LEFT); } while (studentPasswordProblem($p) !== null);

@@ -9,7 +9,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
 
 <div class="card rounded-4 mb-3 no-print">
     <div class="card-body d-flex flex-wrap gap-2 align-items-center justify-content-between">
-        <div class="text-muted small"><i class="bi bi-info-circle"></i> Register the Social Affairs Officers here. Every new Social Affairs Officer starts with the password <strong>username + last 4 digits of the Officer ID</strong> (e.g. najka6097).</div>
+        <div class="text-muted small"><i class="bi bi-info-circle"></i> Register the Social Affairs Officers here. Every new officer gets a <strong>5-digit password</strong> (like students). It is shown once after Register; give it to the officer, who can change it in Change Password.</div>
         <button class="btn btn-primary btn-sm" data-bs-toggle="modal" data-bs-target="#userModal" onclick="resetUserForm()"><i class="bi bi-person-plus"></i> Add Social Affairs Officer</button>
     </div>
 </div>
@@ -74,13 +74,33 @@ require_once __DIR__ . '/../includes/layout_start.php';
                         <label class="form-label">Status</label>
                         <select name="status" id="u_status" class="form-select"><option value="Active">Active</option><option value="Inactive">Inactive</option></select>
                     </div>
-                    <p class="text-muted small mb-0" id="u_pwNote"><i class="bi bi-key"></i> The password for a new Social Affairs Officer is <strong>username + last 4 digits of the Officer ID</strong>.</p>
+                    <p class="text-muted small mb-0" id="u_pwNote"><i class="bi bi-key"></i> A <strong>5-digit password</strong> is created and shown to you after Register.</p>
                 </div>
                 <div class="modal-footer">
                     <button type="submit" class="btn btn-primary" id="userSubmitBtn">Register</button>
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
                 </div>
             </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="pwShowModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content text-center">
+            <div class="modal-body p-4">
+                <i class="bi bi-key-fill text-success" style="font-size:2.4rem;"></i>
+                <h6 class="fw-bold mt-2" id="pwShowTitle"></h6>
+                <div class="small text-muted mt-3">Username</div>
+                <div class="fw-semibold" id="pwShowUser"></div>
+                <div class="small text-muted mt-3">Password (5 lambar)</div>
+                <div class="fw-bold" id="pwShowPw" style="font-size:2rem;letter-spacing:.3em;"></div>
+                <p class="small text-muted mt-3 mb-3">Hal mar ayaa la muujinayaa. U dhiib officer-ka; wuxuu ku beddeli karaa <b>Change Password</b>.</p>
+                <div class="d-flex gap-2 justify-content-center">
+                    <button type="button" class="btn btn-outline-primary btn-sm" id="pwCopy"></button>
+                    <button type="button" class="btn btn-primary btn-sm" data-bs-dismiss="modal">OK</button>
+                </div>
+            </div>
         </div>
     </div>
 </div>
@@ -143,9 +163,21 @@ function resetPassword(id, name) {
     SJS.confirmAction(`Reset the password for ${name}?`, async () => {
         const fd = new FormData(); fd.append("action","reset_password"); fd.append("id", id);
         const res = await SJS.api(SJS.baseUrl + "/api/users.php", { method: "POST", body: fd });
-        SJS.toast(res.message, res.success ? "success" : "error");
+        if (res.success && res.password) showPassword(res.username, res.password, "Password-ka waa la beddelay");
+        else SJS.toast(res.message, res.success ? "success" : "error");
     });
 }
+function showPassword(user, pw, title) {
+    document.getElementById("pwShowTitle").textContent = title;
+    document.getElementById("pwShowUser").textContent = user;
+    document.getElementById("pwShowPw").textContent = pw;
+    document.getElementById("pwCopy").innerHTML = `<i class="bi bi-clipboard"></i> Copy`;
+    new bootstrap.Modal(document.getElementById("pwShowModal")).show();
+}
+document.getElementById("pwCopy").addEventListener("click", async function () {
+    try { await navigator.clipboard.writeText(document.getElementById("pwShowPw").textContent); this.innerHTML = `<i class="bi bi-check2"></i> Copied`; }
+    catch (e) { SJS.toast("Copy failed. Write the password down.", "error"); }
+});
 
 $(function () {
     usersTable = $("#usersTable").DataTable(SJS.dataTableDefaults({
@@ -180,6 +212,7 @@ $(function () {
         if (res.success) {
             bootstrap.Modal.getInstance(document.getElementById("userModal")).hide();
             SJS.toast(res.message, "success");
+            if (res.password) showPassword(res.username, res.password, "Officer-ka cusub waa la diiwaangeliyay");
             usersTable.ajax.reload(null, false);
         } else {
             document.getElementById("userFormAlert").innerHTML = `<div class="alert alert-danger py-2">${res.message}</div>`;

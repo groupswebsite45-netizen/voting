@@ -72,13 +72,14 @@ if ($action === 'create' || $action === 'update') {
         }
 
         $adminId = generateUniqueCode($pdo, 'users', 'admin_id', 'SNUGM-AD26');
-        // A new admin starts with username + last 4 digits of the Admin ID and must change it after first login.
+        // A new officer starts with a random 5-digit password (same rule as students), shown once to the person who registers them.
+        $temp = randomStudentPassword();
         $pdo->prepare(
             'INSERT INTO users (admin_id, username, full_name, position_title, email, phone, photo, password, role, status, must_change_password)
              VALUES (?,?,?,?,?,?,?,?,"admin",?,1)'
-        )->execute([$adminId, $username, $fullName, $position ?: null, null, $phone, $photo, password_hash(adminDefaultPassword($username, $adminId), PASSWORD_DEFAULT), $status]);
+        )->execute([$adminId, $username, $fullName, $position ?: null, null, $phone, $photo, password_hash($temp, PASSWORD_DEFAULT), $status]);
         logActivity($pdo, currentUserId(), 'Admin Created', "Username: {$username}, Admin ID: {$adminId}");
-        jsonResponse(['success' => true, 'message' => "Social Affairs Officer created. Officer ID: {$adminId}. Password: username + last 4 digits of the Officer ID ({$username}" . substr($adminId, -4) . ")."]);
+        jsonResponse(['success' => true, 'message' => "Social Affairs Officer created. Officer ID: {$adminId}.", 'username' => $username, 'password' => $temp]);
     } catch (RuntimeException $e) {
         jsonResponse(['success' => false, 'message' => $e->getMessage()], 422);
     } catch (PDOException $e) {
@@ -110,11 +111,12 @@ if ($action === 'reset_password') {
     if (!$row) jsonResponse(['success' => false, 'message' => 'User not found.'], 404);
     $username = $row['username'];
 
-    $temp = adminDefaultPassword($username, (string) $row['admin_id']);
+    $temp = randomStudentPassword();
     $pdo->prepare('UPDATE users SET password = ?, must_change_password = 1 WHERE id = ?')
         ->execute([password_hash($temp, PASSWORD_DEFAULT), $id]);
+    $pdo->prepare('DELETE FROM remember_tokens WHERE user_id = ?')->execute([$id]);
     logActivity($pdo, currentUserId(), 'Password Reset', "User: {$username}");
-    jsonResponse(['success' => true, 'message' => "Password reset to username + last 4 digits of the Officer ID: {$temp}"]);
+    jsonResponse(['success' => true, 'message' => 'Password-ka waa la beddelay.', 'username' => $username, 'password' => $temp]);
 }
 
 jsonResponse(['success' => false, 'message' => 'Unknown action.'], 400);

@@ -93,7 +93,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             clearResetSession();
             $step = 'account';
             $error = 'Waqtiga beddelka password-ku wuu dhacay. Fadlan dib u bilow.';
-        } elseif ($problem = (!empty($_SESSION['pr_student']) ? studentPasswordProblem($new, $confirm) : passwordProblem($new, $confirm))) {
+        } elseif ($problem = studentPasswordProblem($new, $confirm)) {
             $error = $problem;
         } else {
             $pdo->prepare('UPDATE users SET password = ?, must_change_password = 0, failed_attempts = 0, locked_until = NULL WHERE id = ?')
@@ -112,7 +112,7 @@ $titles = ['account' => 'Ma ilowday Password-ka?', 'otp' => 'Geli Code-ka', 'pas
 $subtitles = [
     'account' => 'Geli Student ID-gaaga (ama username-kaaga), code 6 god ah ayaana SMS laguugu soo diri doonaa.',
     'otp' => 'Code 6 god ah ayaa SMS laguugu diray ' . $maskedPhone . '. Wuxuu dhacayaa ' . OTP_MINUTES . ' daqiiqo kadib.',
-    'password' => 'Code-ka waa la xaqiijiyay. Dooro password cusub oo account-kaaga ah.',
+    'password' => 'Code-ka waa la xaqiijiyay. Dooro password cusub oo 5 lambar ah (tusaale 48261).',
 ];
 $icons = ['account' => 'lock', 'otp' => 'mobile-screen-button', 'password' => 'key'];
 ?>
@@ -183,8 +183,7 @@ $icons = ['account' => 'lock', 'otp' => 'mobile-screen-button', 'password' => 'k
             <div class="lp-field">
                 <label for="<?= $name ?>"><?= $label ?></label>
                 <div class="lp-input-group">
-                    <?php if (empty($_SESSION['pr_student'])): ?><i class="fa-solid fa-key lp-icon"></i><?php endif; ?>
-                    <input type="password" name="<?= $name ?>" id="<?= $name ?>" <?= !empty($_SESSION['pr_student']) ? 'class="form-control code-box pw-digits" inputmode="numeric" pattern="\d{5}" maxlength="5" autocomplete="new-password" placeholder="00000"' : 'class="form-control" style="padding-right:42px;" minlength="8"' ?> required <?= $name === 'new_password' ? 'autofocus' : '' ?>>
+                    <input type="password" name="<?= $name ?>" id="<?= $name ?>" class="form-control code-box pw-digits" inputmode="numeric" pattern="\d{5}" maxlength="5" autocomplete="new-password" placeholder="00000" required <?= $name === 'new_password' ? 'autofocus' : '' ?>>
                     <button type="button" class="lp-toggle-password" tabindex="-1" aria-label="Show or hide password"><i class="fa-solid fa-eye"></i></button>
                 </div>
             </div>

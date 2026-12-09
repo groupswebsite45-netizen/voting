@@ -112,6 +112,28 @@ const selectedText = sel => sel.value ? sel.selectedOptions[0].text : "";
 function updateDateLabel() { document.getElementById("at_dateLabel").textContent = dateInput.value ? fmtLong(dateInput.value) : "-"; }
 function setDirty(v) { dirty = v; document.getElementById("dirtyBadge").classList.toggle("d-none", !v); }
 
+// Auto-save: every change (one student or Mark All) is saved to the server at once, in order.
+// The Save Attendance button still works as before (it saves the whole list again).
+let saveQueue = Promise.resolve();
+let pendingSaves = 0;
+let autoSaveFailed = false;
+function autoSave(records) {
+    if (!records.length) return;
+    const body = { class_id: Number(classSel.value), batch_id: Number(batchSel.value || 0), date: dateInput.value, records };
+    pendingSaves++;
+    saveQueue = saveQueue.then(async () => {
+        const res = await SJS.api(SJS.baseUrl + "/api/attendance.php", { method: "POST", body }).catch(() => null);
+        pendingSaves--;
+        if (res && res.success) {
+            if (!pendingSaves && !autoSaveFailed) setDirty(false);
+        } else {
+            autoSaveFailed = true;
+            setDirty(true);
+            SJS.toast((res && res.message ? res.message : "Could not save.") + " Press Save Attendance to try again.", "error");
+        }
+    });
+}
+
 function updateCounts() {
     const c = { Present: 0, Absent: 0, none: 0 };
     roster.forEach(r => { if (r.status === "Present") c.Present++; else if (r.status === "Absent") c.Absent++; else if (!r.status) c.none++; });
@@ -132,6 +154,7 @@ function setStatus(id, status) {
     r.status = status;
     setDirty(true);
     refreshTable();
+    autoSave([{ student_id: r.id, status }]);
 }
 function toggleOne(id) {
     const r = roster.find(x => x.id === id);
@@ -142,7 +165,8 @@ function markAll(status) {
     roster.forEach(r => { if (!r.is_self) r.status = status; });
     setDirty(true);
     refreshTable();
-    SJS.toast("All " + roster.length + " students marked " + status + " (not saved yet).", "info");
+    autoSave(roster.filter(r => !r.is_self).map(r => ({ student_id: r.id, status })));
+    SJS.toast("All " + roster.length + " students marked " + status + " (saved automatically).", "info");
 }
 
 function buildTable() {
@@ -185,6 +209,7 @@ async function loadRoster(force) {
     if (!res || !res.success) { SJS.toast(res ? res.message : "Could not load students.", "error"); return; }
     roster = res.data.map(r => Object.assign(r, { id: Number(r.id), status: r.status || "" }));
     loadedKey = key;
+    autoSaveFailed = false;
     setDirty(false);
     document.getElementById("attEmpty").classList.add("d-none");
     document.getElementById("attPanel").classList.remove("d-none");
@@ -203,6 +228,7 @@ async function saveAttendance() {
     });
     btn.disabled = false;
     if (res.success) {
+        autoSaveFailed = false;
         setDirty(false);
         const left = roster.length - records.length;
         SJS.toast("Attendance saved for " + res.saved + " students." + (left ? " " + left + " not marked." : ""), "success");

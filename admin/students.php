@@ -32,6 +32,11 @@ require_once __DIR__ . '/../includes/layout_start.php';
                 <option value="Active">Active</option>
                 <option value="Inactive">Inactive</option>
             </select>
+            <select id="filterAccount" class="form-select form-select-sm border-info" style="width:auto;" title="Activated = the student did Sign Up (or got a password); Not activated = Sign Up not done yet">
+                <option value="">Account: All</option>
+                <option value="yes">Activated</option>
+                <option value="no">Not activated</option>
+            </select>
             <select id="filterCheck" class="form-select form-select-sm border-warning" style="width:auto;" title="Students whose data still has to be checked or fixed">
                 <option value="">Data Check: All</option>
                 <option value="any">&#9888; Needs checking (any problem)</option>
@@ -54,6 +59,21 @@ require_once __DIR__ . '/../includes/layout_start.php';
     </div>
 </div>
 
+
+<div class="row g-2 mb-3 no-print" id="acctStats">
+    <div class="col-12 col-md-4"><button type="button" class="acct-stat w-100" data-acct=""><span class="k">All students</span><span class="v" id="acctAll">–</span></button></div>
+    <div class="col-6 col-md-4"><button type="button" class="acct-stat ok w-100" data-acct="yes"><span class="k"><i class="bi bi-person-check"></i> Activated</span><span class="v" id="acctYes">–</span><span class="s" id="acctYesPct"></span></button></div>
+    <div class="col-6 col-md-4"><button type="button" class="acct-stat no w-100" data-acct="no"><span class="k"><i class="bi bi-person-x"></i> Not activated</span><span class="v" id="acctNo">–</span><span class="s" id="acctNoPct"></span></button></div>
+</div>
+<style>
+.acct-stat { display: flex; flex-direction: column; align-items: flex-start; text-align: left; border: 1px solid var(--sjs-border); border-radius: 14px; background: var(--sjs-surface); padding: .7rem 1rem; color: inherit; }
+.acct-stat .k { font-size: .75rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; color: var(--sjs-text-muted); }
+.acct-stat .v { font-size: 1.5rem; font-weight: 800; line-height: 1.2; }
+.acct-stat .s { font-size: .78rem; color: var(--sjs-text-muted); }
+.acct-stat.ok .v { color: var(--sjs-green); }
+.acct-stat.no .v { color: #b8860b; }
+.acct-stat.active { border-color: var(--sjs-green); box-shadow: 0 0 0 2px rgba(30,126,52,.18); }
+</style>
 
 <div class="card rounded-4">
     <div class="card-body">
@@ -230,6 +250,18 @@ function updateCheckBanner() {
         o.textContent = o.dataset.label + " (" + n + ")";
         o.hidden = n === 0 && sel.value !== o.value;
     });
+    // Account: activated (Sign Up done) or not.
+    const yes = rows.filter(r => r.activated_at).length, no = rows.length - yes, pct = n => rows.length ? Math.round(100 * n / rows.length) + "%" : "";
+    document.getElementById("acctAll").textContent = rows.length;
+    document.getElementById("acctYes").textContent = yes; document.getElementById("acctYesPct").textContent = pct(yes);
+    document.getElementById("acctNo").textContent = no; document.getElementById("acctNoPct").textContent = pct(no);
+    const acc = document.getElementById("filterAccount");
+    acc.options[1].textContent = "Activated (" + yes + ")"; acc.options[2].textContent = "Not activated (" + no + ")";
+}
+function setAccount(v) {
+    const s = document.getElementById("filterAccount"); s.value = v;
+    document.querySelectorAll(".acct-stat").forEach(b => b.classList.toggle("active", b.dataset.acct === v && v !== ""));
+    studentsTable.draw();
 }
 function setCheck(v) { const s = document.getElementById("filterCheck"); s.value = v; s.dispatchEvent(new Event("change")); }
 function markChecked(id, name) {
@@ -396,6 +428,8 @@ function stamp() { return new Date().toISOString().slice(0, 10); }
 function activeFilters() {
     const parts = [], q = studentsTable.search();
     [["filterClass", "Faculty"], ["filterBatch", "Batch"], ["filterGender", "Gender"], ["filterStatus", "Status"]].forEach(([id, label]) => { const v = document.getElementById(id).value; if (v) parts.push(label + ": " + v); });
+    const ac = document.getElementById("filterAccount");
+    if (ac.value) parts.push("Account: " + (ac.value === "yes" ? "Activated" : "Not activated"));
     const ck = document.getElementById("filterCheck");
     if (ck.value) parts.push("Data Check: " + ck.selectedOptions[0].text.replace(/^\W+/, ""));
     if (q) parts.push("Search: \"" + q + "\"");
@@ -403,7 +437,8 @@ function activeFilters() {
 }
 function filterLabel() { const p = activeFilters(); return p.length ? p.join("   |   ") : "All Faculties & Batches"; }
 function fileSlug() { const c = document.getElementById("filterClass").value, b = document.getElementById("filterBatch").value, k = document.getElementById("filterCheck").value; return [k ? "to-check" : "", c, b].filter(Boolean).join("_").replace(/[^A-Za-z0-9]+/g, "-"); }
-const reportTitle = () => document.getElementById("filterCheck").value && document.getElementById("filterCheck").value !== "ok" ? "Students To Check (data problems)" : "Student List Report";
+const reportTitle = () => document.getElementById("filterCheck").value && document.getElementById("filterCheck").value !== "ok" ? "Students To Check (data problems)"
+    : ({ yes: "Students With Activated Accounts", no: "Students Not Activated (Sign Up not done)" }[document.getElementById("filterAccount").value] || "Student List Report");
 
 async function loadLogo(url) {
     if (!url) return null;
@@ -525,6 +560,20 @@ $(function () {
         return !v || (v === "any" ? issues.length > 0 : v === "ok" ? issues.length === 0 : issues.includes(v));
     });
     document.getElementById("filterCheck").addEventListener("change", () => studentsTable.draw());
+
+    // Account filter: activated (Sign Up done) / not activated.
+    $.fn.dataTable.ext.search.push((settings, data, idx) => {
+        if (settings.nTable.id !== "studentsTable") return true;
+        const v = document.getElementById("filterAccount").value, act = !!studentsTable.row(idx).data().activated_at;
+        return !v || (v === "yes" ? act : !act);
+    });
+    document.getElementById("filterAccount").addEventListener("change", function () { setAccount(this.value); });
+    document.querySelectorAll(".acct-stat").forEach(b => b.addEventListener("click", () => {
+        const s = document.getElementById("filterAccount");
+        setAccount(s.value === b.dataset.acct ? "" : b.dataset.acct);
+    }));
+    const qAcct = new URLSearchParams(location.search).get("account");
+    if (qAcct === "yes" || qAcct === "no") setTimeout(() => setAccount(qAcct), 0);
     studentsTable.on("xhr.dt", () => setTimeout(updateCheckBanner, 0));
     const qCheck = new URLSearchParams(location.search).get("check");
     if (qCheck) document.getElementById("filterCheck").value = qCheck;

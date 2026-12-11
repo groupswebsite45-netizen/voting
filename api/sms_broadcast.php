@@ -52,7 +52,40 @@ function bcAudience(PDO $pdo): array|string
         }
         return [" AND s.id IN (SELECT student_id FROM candidates WHERE id IN ($in) AND status = 'Active')", $ids, mb_substr($label, 0, 255), $ids];
     }
+    // Students who have not voted yet in the current election (all, or within faculties / batches).
+    if (!empty($_POST['notvoted'])) {
+        $el = getCurrentElection($pdo);
+        if (!$el) return 'Doorasho hadda ma jirto.';
+        if (in_array($el['status'], ['Closed', 'Cancelled'], true) || date('Y-m-d H:i:s') >= electionEndAt($el)) {
+            return 'Doorashada "' . $el['election_name'] . '" waa xirantahay, codeyn looma diri karo.';
+        }
+        $ballot = electionBallotSize($pdo, (int) $el['id']);
+        if (!$ballot) return 'Doorashada "' . $el['election_name'] . '" weli musharax firfircoon kuma jiro.';
+        $scope = !empty($_POST['all']) ? ['', [], ['Dhammaan']] : bcScope($pdo);
+        if (is_string($scope)) return $scope;
+        [$where, $params, $labels] = $scope;
+        if (!empty($_POST['include_partial'])) {   // also those who voted in some positions but not all
+            $where .= ' AND (SELECT COUNT(*) FROM votes v WHERE v.student_id = s.id AND v.election_id = ?) < ?';
+            array_push($params, (int) $el['id'], $ballot);
+        } else {
+            $where .= ' AND NOT EXISTS (SELECT 1 FROM votes v WHERE v.student_id = s.id AND v.election_id = ?)';
+            $params[] = (int) $el['id'];
+        }
+        if (!empty($_POST['present_only'])) {      // only those who can vote today (latest attendance of today is Present)
+            $where .= " AND (SELECT a.status FROM attendance a WHERE a.student_id = s.id AND a.attendance_date = CURDATE() ORDER BY a.id DESC LIMIT 1) = 'Present'";
+        }
+        $label = 'Aan codeyn: ' . implode(', ', $labels) . (!empty($_POST['present_only']) ? ' (Present maanta)' : '');
+        return [$where, $params, mb_substr($label, 0, 255), []];
+    }
     if (!empty($_POST['all'])) return ['', [], 'Dhammaan ardayda', []];
+    $scope = bcScope($pdo);
+    if (is_string($scope)) return $scope;
+    return [$scope[0], $scope[1], mb_substr(implode(', ', $scope[2]), 0, 255), []];
+}
+
+/** Chosen faculties and / or batches: [where SQL, params, labels[]] or an error string. */
+function bcScope(PDO $pdo): array|string
+{
     $fac = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['faculties'] ?? [])))));
     $bat = array_values(array_unique(array_filter(array_map('intval', (array) ($_POST['batches'] ?? [])))));
     if (!$fac && !$bat) return 'Dooro cidda loo dirayo (dhammaan ardayda, kulliyad ama batch).';
@@ -70,7 +103,7 @@ function bcAudience(PDO $pdo): array|string
         $q->execute($bat);
         $labels = array_merge($labels, $q->fetchAll(PDO::FETCH_COLUMN));
     }
-    return [' AND (' . implode(' OR ', $or) . ')', $params, mb_substr(implode(', ', $labels), 0, 255), []];
+    return [' AND (' . implode(' OR ', $or) . ')', $params, $labels];
 }
 
 /**
@@ -182,6 +215,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') jsonResponse(['success' => false, 'message' => 'Method not allowed.'], 405);
 requireCsrf();
+
+// ---------- How many students the chosen audience holds (no message needed, sends nothing) ----------
+if ($action === 'count') {
+    $a = bcAudience($pdo);
+    if (is_string($a)) jsonResponse(['success' => false, 'message' => $a], 422);
+    $st = $pdo->prepare("SELECT u.phone FROM students s JOIN users u ON u.id = s.user_id
+                         WHERE s.status = 'Active' AND u.status = 'Active' {$a[0]}");
+    $st->execute($a[1]);
+    $n = 0; $withPhone = 0;
+    foreach ($st->fetchAll(PDO::FETCH_COLUMN) as $p) { $n++; if (normalizePhone((string) $p)) $withPhone++; }
+    jsonResponse(['success' => true, 'label' => $a[2], 'students' => $n, 'with_phone' => $withPhone]);
+}
 
 // ---------- Check it (costs nothing) / send it ----------
 if ($action === 'preview' || $action === 'create' || $action === 'test_send') {

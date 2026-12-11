@@ -34,6 +34,12 @@ if ($curElection) {
     }
 }
 
+// Audience "Aan codeyn": the current election must still be open (or not started) and have candidates.
+$nvBlock = null;
+if (!$curElection) $nvBlock = 'Doorasho hadda ma jirto.';
+elseif (in_array($curElection['status'], ['Closed', 'Cancelled'], true) || date('Y-m-d H:i:s') >= electionEndAt($curElection)) $nvBlock = 'Doorashada "' . $curElection['election_name'] . '" waa xirantahay.';
+elseif (!electionBallotSize($pdo, (int) $curElection['id'])) $nvBlock = 'Doorashada "' . $curElection['election_name'] . '" weli musharax firfircoon kuma jiro.';
+
 $pageTitle = 'Send SMS';
 $activeMenu = 'sms';
 require_once __DIR__ . '/../includes/layout_start.php';
@@ -113,6 +119,8 @@ require_once __DIR__ . '/../includes/layout_start.php';
                 <label class="btn btn-outline-success" for="modeStudents"><i class="bi bi-mortarboard"></i> Ardayda</label>
                 <input type="radio" class="btn-check" name="audMode" id="modeCands" value="candidates">
                 <label class="btn btn-outline-success" for="modeCands"><i class="bi bi-person-badge"></i> Musharaxiinta <span class="badge text-bg-light border ms-1"><?= count($candList) ?></span></label>
+                <input type="radio" class="btn-check" name="audMode" id="modeNotVoted" value="notvoted">
+                <label class="btn btn-outline-success" for="modeNotVoted"><i class="bi bi-hourglass-split"></i> Aan codeyn</label>
                 <input type="radio" class="btn-check" name="audMode" id="modeOne" value="one">
                 <label class="btn btn-outline-success" for="modeOne"><i class="bi bi-person"></i> Hal arday</label>
             </div>
@@ -137,6 +145,23 @@ require_once __DIR__ . '/../includes/layout_start.php';
                         </div>
                     </div>
                     <div class="cand-list mt-2" id="candList"></div>
+                <?php endif; ?>
+            </div>
+            <div id="audNotVoted" class="d-none mb-3">
+                <?php if ($nvBlock): ?>
+                    <div class="alert alert-warning py-2 mb-0"><i class="bi bi-info-circle"></i> <?= e($nvBlock) ?> Fariinta "aan codeyn" waxaa la diri karaa marka doorasho furan tahay.</div>
+                <?php else: ?>
+                    <div class="small text-muted mb-2"><i class="bi bi-box2-heart"></i> Doorashada: <strong><?= e($curElection['election_name']) ?></strong> — ardayda firfircoon ee aan weli codeyn. Hoos ka dooro kulliyad / batch haddii aad rabto.</div>
+                    <div class="d-flex flex-wrap gap-3">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="nvPresent" checked>
+                            <label class="form-check-label" for="nvPresent">Kaliya kuwa <strong>Present</strong> ah maanta (kuwa codeyn kara)</label>
+                        </div>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" id="nvPartial" checked>
+                            <label class="form-check-label" for="nvPartial">Ku dar kuwa qayb ka codeeyay (jagooyin qaar ka haray)</label>
+                        </div>
+                    </div>
                 <?php endif; ?>
             </div>
             <div class="row g-3" id="audStudents">
@@ -256,6 +281,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
 
 <?php
 $extraScripts = '<script>const SMS_BATCHES = ' . json_encode($batchesByFac) . '; const SMS_ALL = ' . $allCount
+    . '; const NV_BLOCKED = ' . ($nvBlock ? 'true' : 'false')
     . '; const SMS_CANDS = ' . json_encode($candList, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) . ';</script>' . <<<'JS'
 <script>
 (() => {
@@ -318,8 +344,9 @@ function fillCands() {
 }
 const chosenCands = () => candBox ? [...candBox.querySelectorAll(".cand-chk:checked")].map(x => x.value) : [];
 function setMode() {
-    const c = mode() === "candidates", one = mode() === "one";
-    $("audStudents").classList.toggle("d-none", c || one);
+    const c = mode() === "candidates", one = mode() === "one", nv = mode() === "notvoted";
+    $("audStudents").classList.toggle("d-none", c || one || (nv && NV_BLOCKED));
+    $("audNotVoted").classList.toggle("d-none", !nv);
     $("audCands").classList.toggle("d-none", !c);
     $("audOne").classList.toggle("d-none", !one);
     if (one) $("oneId").focus();
@@ -363,12 +390,33 @@ $("oneId").addEventListener("input", function () {
 function selection() {
     if (mode() === "one") return { one: oneStudent ? oneStudent.student_id : "", all: false, fac: [], bat: [] };
     if (mode() === "candidates") return { cands: chosenCands(), all: false, fac: [], bat: [] };
-    if (fac.value === "all") return { all: true, fac: [], bat: [] };
-    if (bat.value === "all") return { all: false, fac: [fac.value], bat: [] };
-    return { all: false, fac: [], bat: [bat.value] };
+    const s = fac.value === "all" ? { all: true, fac: [], bat: [] }
+        : bat.value === "all" ? { all: false, fac: [fac.value], bat: [] } : { all: false, fac: [], bat: [bat.value] };
+    if (mode() === "notvoted") Object.assign(s, { notvoted: true, present: !!$("nvPresent")?.checked, partial: !!$("nvPartial")?.checked });
+    return s;
+}
+// "Aan codeyn": the live number of students who have not voted (asks the server, sends nothing).
+let nvTimer = null, nvSeq = 0;
+function notVotedSummary() {
+    const box = $("audSummary");
+    const where = fac.value === "all" ? "Dhammaan kulliyadaha" : (bat.value === "all" ? fac.selectedOptions[0].dataset.label + " — dhammaan batch-yada"
+        : fac.selectedOptions[0].dataset.label + " — " + bat.selectedOptions[0].textContent.replace(/ \(\d+\)$/, ""));
+    const head = `<div class="ic"><i class="bi bi-hourglass-split"></i></div><div><div class="t">Fariintu waxay gaaraysaa ardayda aan weli codeyn</div><div class="v">`;
+    if (NV_BLOCKED) { box.innerHTML = head + `—</div></div>`; return; }
+    box.innerHTML = head + `${esc(where)} · <span class="spinner-border spinner-border-sm text-success"></span></div></div>`;
+    clearTimeout(nvTimer);
+    const seq = ++nvSeq;
+    nvTimer = setTimeout(async () => {
+        const res = await SJS.api(API, { method: "POST", body: formData("count") });
+        if (seq !== nvSeq || mode() !== "notvoted") return;
+        box.innerHTML = head + esc(where) + (res.success
+            ? ` · ${res.students} arday` + ($("nvPresent").checked ? " (Present maanta)" : "") + `</div><div class="t">${res.with_phone} ka mid ah ayaa leh lambar telephone sax ah</div></div>`
+            : `</div><div class="t text-danger">${esc(res.message)}</div></div>`);
+    }, 250);
 }
 function summary() {
     let label, n;
+    if (mode() === "notvoted") return notVotedSummary();
     if (mode() === "one") {
         $("audSummary").innerHTML = `<div class="ic"><i class="bi bi-person-fill"></i></div><div><div class="t">Fariintu waxay gaaraysaa</div><div class="v">${oneStudent ? esc(oneStudent.name) + " · " + esc(oneStudent.student_id) + " · " + esc(oneStudent.phone) : "Weli arday lama dooran"}</div></div>`;
         return;
@@ -387,6 +435,7 @@ function summary() {
     }
     $("audSummary").innerHTML = `<div class="ic"><i class="bi bi-people-fill"></i></div><div><div class="t">Fariintu waxay gaaraysaa</div><div class="v">${esc(label)} · ${n} arday</div></div>`;
 }
+["nvPresent", "nvPartial"].forEach(id => $(id)?.addEventListener("change", () => { summary(); invalidate(); }));
 fac.addEventListener("change", () => { fillBatches(); summary(); invalidate(); });
 bat.addEventListener("change", () => { summary(); invalidate(); });
 fillBatches(); summary();
@@ -422,6 +471,7 @@ function formData(action) {
     fd.append("action", action); fd.append("message", msg.value);
     if (s.cands) { fd.append("candidates_mode", "1"); s.cands.forEach(id => fd.append("candidates[]", id)); }
     if (s.all) fd.append("all", "1");
+    if (s.notvoted) { fd.append("notvoted", "1"); if (s.present) fd.append("present_only", "1"); if (s.partial) fd.append("include_partial", "1"); }
     if (s.one !== undefined) fd.append("student_code", s.one);
     if (action === "create") fd.append("send_pin", $("sendPin").value);
     s.fac.forEach(id => fd.append("faculties[]", id)); s.bat.forEach(id => fd.append("batches[]", id));

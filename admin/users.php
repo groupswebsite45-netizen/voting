@@ -184,7 +184,6 @@ $extraScripts = '<script>
 let usersTable;
 const AVATAR = SJS.baseUrl + "/img/avar.png";
 const ME_ID = ' . (int) currentUserId() . ';
-const OWNER = ' . json_encode(VOTE_RESET_OWNER_USERNAME) . ';
 const esc = v => { const d = document.createElement("div"); d.textContent = v == null ? "" : v; return d.innerHTML; };
 const rowById = id => usersTable.rows().data().toArray().find(r => String(r.id) === String(id));
 
@@ -300,7 +299,7 @@ $(function () {
                 `<button class="btn btn-sm btn-info text-white" onclick="editAdmin(${row.id})"><i class="bi bi-pencil-square"></i> Edit</button>` +
                 `<button class="btn btn-sm btn-outline-secondary" onclick="resetPassword(${row.id}, ${JSON.stringify(row.username)})" title="Reset password"><i class="bi bi-key"></i></button>` +
                 `<button class="btn btn-sm btn-${row.status === "Active" ? "danger" : "success"}" onclick="toggleUser(${row.id}, ${JSON.stringify(row.username)})"><i class="bi bi-${row.status === "Active" ? "slash-circle" : "check-circle"}"></i> ${row.status === "Active" ? "Deactivate" : "Activate"}</button>` +
-                (String(row.id) !== String(ME_ID) && String(row.username).toLowerCase() !== OWNER
+                (String(row.id) !== String(ME_ID)
                     ? `<button class="btn btn-sm btn-outline-danger" onclick="deleteAdmin(${row.id})" title="Delete account"><i class="bi bi-trash3"></i> Delete</button>` : "") +
                 `</div>`
             },

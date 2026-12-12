@@ -126,16 +126,15 @@ if ($action === 'delete') {
     $reason = trim((string) ($_POST['reason'] ?? ''));
     $password = (string) ($_POST['password'] ?? '');
 
+    // Every officer (the owner najka included) can be deleted by another Social Affairs Office user, never by themselves,
+    // so the person deleting is always an active admin who stays: the system is never left without one.
     if ($id === currentUserId()) {
-        jsonResponse(['success' => false, 'message' => 'You cannot delete your own account.'], 422);
+        jsonResponse(['success' => false, 'message' => 'You cannot delete your own account. Another Social Affairs Office user must do it.'], 422);
     }
     $stmt = $pdo->prepare("SELECT id, admin_id, username, full_name, position_title, phone, photo, created_at FROM users WHERE id = ? AND role = 'admin'");
     $stmt->execute([$id]);
     $officer = $stmt->fetch();
     if (!$officer) jsonResponse(['success' => false, 'message' => 'Social Affairs Officer account not found.'], 404);
-    if (strtolower($officer['username']) === VOTE_RESET_OWNER_USERNAME) {
-        jsonResponse(['success' => false, 'message' => 'The owner account cannot be deleted.'], 422);
-    }
     if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
         fieldErrors(['reason' => 'Write the reason for removal (5-500 characters).']);
     }

@@ -119,4 +119,75 @@ if ($action === 'reset_password') {
     jsonResponse(['success' => true, 'message' => 'Password-ka waa la beddelay.', 'username' => $username, 'password' => $temp]);
 }
 
+if ($action === 'delete') {
+    // Permanently remove a Social Affairs Officer: the remover confirms with their own password and a reason;
+    // a numbered record is kept in user_deletions and printed as the confirmation letter.
+    $id = (int) ($_POST['id'] ?? 0);
+    $reason = trim((string) ($_POST['reason'] ?? ''));
+    $password = (string) ($_POST['password'] ?? '');
+
+    if ($id === currentUserId()) {
+        jsonResponse(['success' => false, 'message' => 'You cannot delete your own account.'], 422);
+    }
+    $stmt = $pdo->prepare("SELECT id, admin_id, username, full_name, position_title, phone, photo, created_at FROM users WHERE id = ? AND role = 'admin'");
+    $stmt->execute([$id]);
+    $officer = $stmt->fetch();
+    if (!$officer) jsonResponse(['success' => false, 'message' => 'Social Affairs Officer account not found.'], 404);
+    if (strtolower($officer['username']) === VOTE_RESET_OWNER_USERNAME) {
+        jsonResponse(['success' => false, 'message' => 'The owner account cannot be deleted.'], 422);
+    }
+    if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
+        fieldErrors(['reason' => 'Write the reason for removal (5-500 characters).']);
+    }
+
+    // Password check with a short lockout after 5 wrong tries (per session).
+    $lock = $_SESSION['user_delete_lock'] ?? ['n' => 0, 'until' => 0];
+    if ($lock['until'] > time()) {
+        jsonResponse(['success' => false, 'message' => 'Too many wrong passwords. Try again in ' . ceil(($lock['until'] - time()) / 60) . ' minute(s).'], 429);
+    }
+    $me = $pdo->prepare('SELECT full_name, username, position_title, password FROM users WHERE id = ?');
+    $me->execute([currentUserId()]);
+    $me = $me->fetch();
+    if (!$me || !password_verify($password, $me['password'])) {
+        $lock['n']++;
+        if ($lock['n'] >= 5) $lock = ['n' => 0, 'until' => time() + 300];
+        $_SESSION['user_delete_lock'] = $lock;
+        fieldErrors(['password' => 'Your password is incorrect.']);
+    }
+    unset($_SESSION['user_delete_lock']);
+
+    try {
+        $pdo->beginTransaction();
+        $year = date('Y');
+        $seq = $pdo->prepare('SELECT COUNT(*) FROM user_deletions WHERE YEAR(deleted_at) = ? FOR UPDATE');
+        $seq->execute([$year]);
+        $letterNo = sprintf('SNUGM/SAO/DEL/%s/%03d', $year, (int) $seq->fetchColumn() + 1);
+
+        $pdo->prepare(
+            'INSERT INTO user_deletions (letter_no, user_ref, admin_id, username, full_name, position_title, phone, photo,
+                                         account_created_at, reason, deleted_by, deleted_by_name, deleted_by_position)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
+        )->execute([
+            $letterNo, $officer['id'], $officer['admin_id'], $officer['username'], $officer['full_name'], $officer['position_title'],
+            $officer['phone'], $officer['photo'], $officer['created_at'], $reason, currentUserId(),
+            $me['full_name'] ?: $me['username'], $me['position_title'] ?: 'Social Affairs Office',
+        ]);
+        $recordId = (int) $pdo->lastInsertId();
+        // remember_tokens / password_resets cascade; attendance, elections, chairpersons etc. keep their rows (created_by -> NULL).
+        $pdo->prepare("DELETE FROM users WHERE id = ? AND role = 'admin'")->execute([$id]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('users delete: ' . $e->getMessage());
+        jsonResponse(['success' => false, 'message' => 'Could not delete the account. Nothing was changed.'], 500);
+    }
+
+    logActivity($pdo, currentUserId(), 'Admin Deleted', "{$officer['username']} ({$letterNo})");
+    jsonResponse([
+        'success' => true,
+        'message' => "{$officer['username']} was deleted. Confirmation letter {$letterNo} is ready.",
+        'letter_url' => BASE_URL . '/admin/user_deletion_letter.php?id=' . $recordId,
+    ]);
+}
+
 jsonResponse(['success' => false, 'message' => 'Unknown action.'], 400);

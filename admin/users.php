@@ -3,6 +3,7 @@ require_once __DIR__ . '/../config/config.php';
 requireRole('admin');
 
 $pageTitle = 'Users';
+$deletions = $pdo->query('SELECT id, letter_no, admin_id, username, full_name, position_title, reason, deleted_by_name, deleted_at FROM user_deletions ORDER BY deleted_at DESC, id DESC')->fetchAll();
 $activeMenu = 'users';
 require_once __DIR__ . '/../includes/layout_start.php';
 ?>
@@ -21,6 +22,79 @@ require_once __DIR__ . '/../includes/layout_start.php';
                 <thead><tr><th>No</th><th>Photo</th><th>ID</th><th>Username</th><th>Full Name</th><th>Position</th><th>Phone</th><th>Status</th><th class="no-print">Actions</th></tr></thead>
                 <tbody></tbody>
             </table>
+        </div>
+    </div>
+</div>
+
+<div class="card rounded-4 mt-3">
+    <div class="card-body">
+        <h6 class="fw-bold mb-1"><i class="bi bi-person-x"></i> Deleted Social Affairs Officers</h6>
+        <p class="text-muted small mb-2">Every deleted account keeps a numbered confirmation letter. Open it to print or save it again.</p>
+        <?php if (!$deletions): ?>
+            <div class="text-muted small">No account has been deleted.</div>
+        <?php else: ?>
+        <div class="table-responsive">
+            <table class="table table-sm table-bordered align-middle mb-0 small">
+                <thead><tr><th>Letter No</th><th>Officer</th><th>Position</th><th>Reason</th><th>Deleted by</th><th>Date</th><th class="no-print"></th></tr></thead>
+                <tbody>
+                <?php foreach ($deletions as $d): ?>
+                    <tr>
+                        <td class="text-nowrap"><?= e($d['letter_no']) ?></td>
+                        <td><?= e($d['full_name'] ?: $d['username']) ?><div class="small text-muted"><?= e($d['username']) ?><?= $d['admin_id'] ? ' &middot; ' . e($d['admin_id']) : '' ?></div></td>
+                        <td><?= e($d['position_title'] ?: '-') ?></td>
+                        <td class="small"><?= e($d['reason']) ?></td>
+                        <td><?= e($d['deleted_by_name']) ?></td>
+                        <td class="text-nowrap"><?= e(date('d M Y, H:i', strtotime($d['deleted_at']))) ?></td>
+                        <td class="no-print"><a class="btn btn-sm btn-outline-primary text-nowrap" href="<?= e(BASE_URL) ?>/admin/user_deletion_letter.php?id=<?= (int) $d['id'] ?>"><i class="bi bi-file-earmark-text"></i> Letter</a></td>
+                    </tr>
+                <?php endforeach; ?>
+                </tbody>
+            </table>
+        </div>
+        <?php endif; ?>
+    </div>
+</div>
+
+<div class="modal fade" id="deleteModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form id="deleteForm" autocomplete="off">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title"><i class="bi bi-trash3"></i> Delete Social Affairs Officer</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="d_id">
+                    <div class="d-flex align-items-center gap-3 p-2 mb-3 border rounded-3 bg-light">
+                        <img id="d_photo" src="" alt="" style="width:52px;height:52px;border-radius:50%;object-fit:cover;">
+                        <div>
+                            <div class="fw-bold" id="d_name"></div>
+                            <div class="small text-muted" id="d_meta"></div>
+                        </div>
+                    </div>
+                    <div class="alert alert-warning small py-2">
+                        <i class="bi bi-exclamation-triangle"></i> The account is removed <strong>permanently</strong> and this person can no longer sign in.
+                        Attendance, elections and other records they created stay in the system.
+                        A numbered <strong>confirmation letter</strong> is produced for printing.
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="d_reason">Reason for removal</label>
+                        <textarea name="reason" id="d_reason" class="form-control" rows="3" maxlength="500" required placeholder="e.g. The officer has finished their term at the Social Affairs Office."></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="d_password">Your password</label>
+                        <input type="password" name="password" id="d_password" class="form-control" required inputmode="numeric" autocomplete="current-password" placeholder="Confirm with your own password">
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="d_agree" required>
+                        <label class="form-check-label small" for="d_agree">I understand that this cannot be undone.</label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-danger" id="deleteSubmitBtn"><i class="bi bi-trash3"></i> Delete and produce letter</button>
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                </div>
+            </form>
         </div>
     </div>
 </div>
@@ -109,6 +183,8 @@ require_once __DIR__ . '/../includes/layout_start.php';
 $extraScripts = '<script>
 let usersTable;
 const AVATAR = SJS.baseUrl + "/img/avar.png";
+const ME_ID = ' . (int) currentUserId() . ';
+const OWNER = ' . json_encode(VOTE_RESET_OWNER_USERNAME) . ';
 const esc = v => { const d = document.createElement("div"); d.textContent = v == null ? "" : v; return d.innerHTML; };
 const rowById = id => usersTable.rows().data().toArray().find(r => String(r.id) === String(id));
 
@@ -167,6 +243,32 @@ function resetPassword(id, name) {
         else SJS.toast(res.message, res.success ? "success" : "error");
     });
 }
+function deleteAdmin(id) {
+    const r = rowById(id);
+    const f = document.getElementById("deleteForm");
+    f.reset();
+    f.querySelectorAll(".is-invalid").forEach(el => el.classList.remove("is-invalid"));
+    f.querySelectorAll(".invalid-feedback").forEach(el => el.remove());
+    document.getElementById("d_id").value = r.id;
+    document.getElementById("d_photo").src = r.photo ? SJS.baseUrl + "/uploads/admins/" + r.photo : AVATAR;
+    document.getElementById("d_name").textContent = r.full_name || r.username;
+    document.getElementById("d_meta").textContent = [r.admin_id, r.username, r.position_title].filter(Boolean).join(" \u00b7 ");
+    new bootstrap.Modal(document.getElementById("deleteModal")).show();
+}
+document.getElementById("deleteForm").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    const fd = new FormData(this); fd.append("action", "delete");
+    const btn = document.getElementById("deleteSubmitBtn"); btn.disabled = true;
+    const res = await SJS.api(SJS.baseUrl + "/api/users.php", { method: "POST", body: fd });
+    btn.disabled = false;
+    if (res.success) {
+        bootstrap.Modal.getInstance(document.getElementById("deleteModal")).hide();
+        SJS.toast(res.message, "success");
+        window.location.href = res.letter_url;
+    } else if (!res.errors) {
+        SJS.toast(res.message, "error");
+    }
+});
 function showPassword(user, pw, title) {
     document.getElementById("pwShowTitle").textContent = title;
     document.getElementById("pwShowUser").textContent = user;
@@ -197,7 +299,10 @@ $(function () {
                 `<div class="d-flex gap-1 text-nowrap">` +
                 `<button class="btn btn-sm btn-info text-white" onclick="editAdmin(${row.id})"><i class="bi bi-pencil-square"></i> Edit</button>` +
                 `<button class="btn btn-sm btn-outline-secondary" onclick="resetPassword(${row.id}, ${JSON.stringify(row.username)})" title="Reset password"><i class="bi bi-key"></i></button>` +
-                `<button class="btn btn-sm btn-${row.status === "Active" ? "danger" : "success"}" onclick="toggleUser(${row.id}, ${JSON.stringify(row.username)})"><i class="bi bi-${row.status === "Active" ? "slash-circle" : "check-circle"}"></i> ${row.status === "Active" ? "Deactivate" : "Activate"}</button></div>`
+                `<button class="btn btn-sm btn-${row.status === "Active" ? "danger" : "success"}" onclick="toggleUser(${row.id}, ${JSON.stringify(row.username)})"><i class="bi bi-${row.status === "Active" ? "slash-circle" : "check-circle"}"></i> ${row.status === "Active" ? "Deactivate" : "Activate"}</button>` +
+                (String(row.id) !== String(ME_ID) && String(row.username).toLowerCase() !== OWNER
+                    ? `<button class="btn btn-sm btn-outline-danger" onclick="deleteAdmin(${row.id})" title="Delete account"><i class="bi bi-trash3"></i> Delete</button>` : "") +
+                `</div>`
             },
         ],
     }));

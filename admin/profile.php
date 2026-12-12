@@ -9,7 +9,26 @@ $user = $stmt->fetch();
 // The officer edits their own phone number here ("Forgot Password" sends the code by SMS to it).
 $formError = null;
 $loginError = null;
-if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'login') {
+$photoError = null;
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'photo') {
+    // The officer's own profile picture (JPG / PNG / WebP, max 2MB); the old file is removed.
+    requireCsrf();
+    try {
+        $photo = handlePhotoUpload($_FILES['photo'] ?? [], UPLOAD_PATH_ADMINS, $user['photo'] ?: null);
+        if (!$photo) throw new RuntimeException('Choose a photo first.');
+        $pdo->prepare('UPDATE users SET photo = ? WHERE id = ?')->execute([$photo, $user['id']]);
+        flash('success', 'Your profile picture was updated.');
+        redirect(BASE_URL . '/admin/profile.php');
+    } catch (RuntimeException $e) {
+        $photoError = $e->getMessage();
+    }
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'photo_remove') {
+    requireCsrf();
+    if ($user['photo'] && is_file(UPLOAD_PATH_ADMINS . '/' . $user['photo'])) @unlink(UPLOAD_PATH_ADMINS . '/' . $user['photo']);
+    $pdo->prepare('UPDATE users SET photo = NULL WHERE id = ?')->execute([$user['id']]);
+    flash('success', 'Your profile picture was removed. The default picture is shown.');
+    redirect(BASE_URL . '/admin/profile.php');
+} elseif ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form'] ?? '') === 'login') {
     // New login username for the officer, confirmed with the current password.
     requireCsrf();
     $newUsername = trim((string) ($_POST['new_username'] ?? ''));
@@ -55,7 +74,28 @@ require_once __DIR__ . '/../includes/layout_start.php';
     <div class="col-12 col-lg-5">
         <div class="card rounded-4 h-100">
             <div class="card-body text-center">
-                <img src="<?= e(adminImageUrl($user['photo'])) ?>" class="rounded-circle mb-3" style="width:110px;height:110px;object-fit:cover;" alt="">
+                <form method="post" enctype="multipart/form-data" id="photoForm" class="avatar-block mb-3">
+                    <?= csrfField() ?>
+                    <input type="hidden" name="form" value="photo">
+                    <label class="avatar-picker" for="pf_photo" title="Click to change your profile picture">
+                        <img id="pfPhotoPreview" src="<?= e(adminImageUrl($user['photo'])) ?>" alt="Profile picture">
+                        <span class="avatar-cam"><i class="bi bi-camera-fill"></i></span>
+                    </label>
+                    <input type="file" name="photo" id="pf_photo" accept=".jpg,.jpeg,.png,.webp" hidden>
+                    <div class="avatar-hint">Click the picture to change it<br><span>JPG, PNG or WebP &middot; max 2MB</span></div>
+                    <div class="d-none mt-2 gap-2 justify-content-center" id="pfPhotoActions">
+                        <button class="btn btn-primary btn-sm"><i class="bi bi-upload"></i> Save picture</button>
+                        <a href="<?= e(BASE_URL) ?>/admin/profile.php" class="btn btn-outline-secondary btn-sm">Cancel</a>
+                    </div>
+                </form>
+                <?php if ($photoError): ?><div class="alert alert-danger py-2 small"><?= e($photoError) ?></div><?php endif; ?>
+                <?php if ($user['photo']): ?>
+                    <form method="post" class="mb-3" onsubmit="return confirm('Remove your profile picture?');">
+                        <?= csrfField() ?>
+                        <input type="hidden" name="form" value="photo_remove">
+                        <button class="btn btn-link btn-sm text-danger p-0"><i class="bi bi-trash3"></i> Remove picture</button>
+                    </form>
+                <?php endif; ?>
                 <h5 class="mb-0"><?= e($user['full_name'] ?: $user['username']) ?></h5>
                 <div class="text-muted mb-4"><?= e($user['position_title'] ?: 'Social Affairs Officer') ?></div>
                 <div class="table-responsive">
@@ -118,4 +158,16 @@ require_once __DIR__ . '/../includes/layout_start.php';
     </div>
 </div>
 
-<?php require_once __DIR__ . '/../includes/layout_end.php'; ?>
+<?php
+$extraScripts = '<script>
+document.getElementById("pf_photo").addEventListener("change", function () {
+    const f = this.files[0];
+    if (!f) return;
+    if (f.size > 2 * 1024 * 1024) { SJS.toast("Photo must be 2MB or smaller.", "error"); this.value = ""; return; }
+    if (!/^image\/(jpeg|png|webp)$/.test(f.type)) { SJS.toast("Only JPG, PNG or WebP pictures.", "error"); this.value = ""; return; }
+    document.getElementById("pfPhotoPreview").src = URL.createObjectURL(f);
+    const a = document.getElementById("pfPhotoActions"); a.classList.remove("d-none"); a.classList.add("d-flex");
+});
+</script>';
+require_once __DIR__ . '/../includes/layout_end.php';
+?>

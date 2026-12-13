@@ -40,7 +40,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
 @media print {
     .dl-letter { border: 0; border-radius: 0; padding: 0; max-width: none; font-size: 11.5pt; }
     .dl-table th { background: #f1f7f2 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .print-credit, .print-header { display: none !important; }
+    .print-header { display: none !important; }
     @page { size: A4 portrait; margin: 16mm; }
 }
 </style>

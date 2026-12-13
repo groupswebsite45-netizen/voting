@@ -90,8 +90,7 @@ require_once __DIR__ . '/../includes/layout_start.php';
 </div>
 
 <style media="print">
-    @page { size: A4 landscape; margin: 10mm 10mm 16mm 10mm; @bottom-center { content: "Developed by Najiib and Farah"; font-size: 9pt; font-style: italic; color: #444; } }
-    .print-credit { display: none !important; }
+    @page { size: A4 landscape; margin: 10mm 10mm 16mm 10mm; }
     .print-only { display: block !important; }
     .card { border: 0 !important; box-shadow: none !important; background: none !important; }
     .card-body { padding: 0 !important; }

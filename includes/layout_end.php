@@ -1,6 +1,5 @@
         </main>
 
-        <div class="print-credit">Developed by Najiib and Farah</div>
 
         <footer class="app-footer no-print">
             <div class="footer-col footer-left">

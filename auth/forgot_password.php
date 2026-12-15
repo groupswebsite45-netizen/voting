@@ -56,6 +56,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = 'Account-kan weli lama hawlgelin, sidaas darteed ma jiro password la beddelo. Isticmaal "Sign Up" ee bogga login-ka si aad u hawlgeliso.';
             } elseif (!normalizePhone($user['phone'])) {
                 $error = 'Account-kan lambar telephone looma diiwaangelin. Fadlan la xiriir Guddiga Doorashada NAJUSGM.';
+            } elseif (otpLimitReached($pdo, (int) $user['id'], RESET)) {
+                $error = OTP_LIMIT_MESSAGE;
             } elseif (otpTooSoon($pdo, (int) $user['id'], RESET)) {
                 $error = 'Code ayaa hadda la diray. ' . otpWaitMessage(otpWaitSeconds($pdo, (int) $user['id'], RESET));
             } elseif (!sendResetCode($pdo, (int) $user['id'], $user['phone'])) {
@@ -71,7 +73,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } elseif ($action === 'resend' && $step === 'otp') {
         $uid = (int) ($_SESSION['pr_user'] ?? 0);
-        if (otpTooSoon($pdo, $uid, RESET)) {
+        if (otpLimitReached($pdo, $uid, RESET)) {
+            $error = OTP_LIMIT_MESSAGE;
+        } elseif (otpTooSoon($pdo, $uid, RESET)) {
             $error = otpWaitMessage(otpWaitSeconds($pdo, $uid, RESET));
         } elseif (!sendResetCode($pdo, $uid, (string) ($_SESSION['pr_phone'] ?? ''))) {
             $error = 'SMS-ka hadda lama diri karo. Fadlan isku day mar dambe.';
@@ -172,7 +176,7 @@ $icons = ['account' => 'lock', 'otp' => 'mobile-screen-button', 'password' => 'k
         <form method="post" class="d-flex justify-content-between mt-3 small">
             <?= csrfField() ?>
             <button type="submit" name="action" value="restart" class="btn btn-link p-0 text-decoration-none"><i class="fa-solid fa-arrow-left"></i> Start again</button>
-            <?= otpResendButton(otpWaitSeconds($pdo, (int) ($_SESSION['pr_user'] ?? 0), RESET)) ?>
+            <?= otpResendButton(otpWaitSeconds($pdo, (int) ($_SESSION['pr_user'] ?? 0), RESET), otpLimitReached($pdo, (int) ($_SESSION['pr_user'] ?? 0), RESET)) ?>
         </form>
 
         <?php else: ?>

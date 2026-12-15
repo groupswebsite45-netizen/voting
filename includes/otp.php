@@ -6,7 +6,9 @@
 
 const OTP_MINUTES = 10;          // a code is valid this long
 const OTP_MAX_ATTEMPTS = 5;      // wrong tries before the code is thrown away
-const OTP_RESEND_SECONDS = 60;   // wait between two codes
+const OTP_DAILY_MAX = 3;         // codes per account per purpose per day (the day starts at 00:00)
+const OTP_WAITS = [120, 360];    // wait before the 2nd code (2 minutes) and the 3rd code (6 minutes)
+const OTP_LIMIT_MESSAGE = 'Xadka maalinta waad gaartay. Berri isku day ama la xiriir Guddiga Doorashada NAJUS.';
 const OTP_VERIFIED_SECONDS = 900; // after verifying, the new password must be set within 15 minutes
 
 function maskEmail(string $email): string
@@ -15,18 +17,36 @@ function maskEmail(string $email): string
     return substr($name, 0, 1) . str_repeat('*', max(2, strlen($name) - 1)) . '@' . $domain;
 }
 
-/** Seconds still to wait before another code may be sent (0 = may send now). */
-function otpWaitSeconds(PDO $pdo, int $userId, string $purpose): int
+/** [codes sent today, seconds since the last one today (null if none)] for this account + purpose. */
+function otpSentToday(PDO $pdo, int $userId, string $purpose): array
 {
-    $s = $pdo->prepare('SELECT ' . OTP_RESEND_SECONDS . ' - TIMESTAMPDIFF(SECOND, MAX(created_at), NOW()) FROM password_resets WHERE user_id = ? AND purpose = ?');
+    $s = $pdo->prepare('SELECT COUNT(*), TIMESTAMPDIFF(SECOND, MAX(created_at), NOW()) FROM otp_send_log WHERE user_id = ? AND purpose = ? AND created_at >= CURDATE()');
     $s->execute([$userId, $purpose]);
-    $left = $s->fetchColumn();
-    return $left === null ? 0 : max(0, min(OTP_RESEND_SECONDS, (int) $left));
+    [$n, $ago] = $s->fetch(PDO::FETCH_NUM);
+    return [(int) $n, $ago === null ? null : (int) $ago];
 }
 
-/** The resend link with a live countdown ("Resend Code (0:45)") while the wait is not over. */
-function otpResendButton(int $wait): string
+/** True when the account already had OTP_DAILY_MAX codes today for this purpose. */
+function otpLimitReached(PDO $pdo, int $userId, string $purpose): bool
 {
+    return otpSentToday($pdo, $userId, $purpose)[0] >= OTP_DAILY_MAX;
+}
+
+/** Seconds still to wait before another code may be sent: 0 before the 1st, 2 minutes before the 2nd, 6 before the 3rd. */
+function otpWaitSeconds(PDO $pdo, int $userId, string $purpose): int
+{
+    [$n, $ago] = otpSentToday($pdo, $userId, $purpose);
+    if ($n === 0 || $n >= OTP_DAILY_MAX || $ago === null) return 0;
+    $wait = OTP_WAITS[min($n, count(OTP_WAITS)) - 1];
+    return max(0, min($wait, $wait - $ago));
+}
+
+/** The resend link with a live countdown ("Resend Code (1:45)") while the wait is not over; disabled once the daily limit is reached. */
+function otpResendButton(int $wait, bool $limitReached = false): string
+{
+    if ($limitReached) {
+        return '<button type="button" class="btn btn-link p-0 text-decoration-none text-muted" disabled title="' . e(OTP_LIMIT_MESSAGE) . '">Xadka maalinta waa la gaaray</button>';
+    }
     $label = $wait > 0 ? 'Resend Code (' . sprintf('%d:%02d', intdiv($wait, 60), $wait % 60) . ')' : 'Resend Code';
     return '<button type="submit" name="action" value="resend" id="resendBtn" data-wait="' . $wait . '" class="btn btn-link p-0 text-decoration-none"'
         . ($wait > 0 ? ' disabled' : '') . '>' . $label . '</button>'
@@ -39,18 +59,17 @@ function otpResendButton(int $wait): string
         . '})();</script>';
 }
 
-/** "Fadlan sug 45 ilbiriqsi ..." */
+/** "Fadlan sug 5:40 daqiiqo ..." / "Fadlan sug 45 ilbiriqsi ..." */
 function otpWaitMessage(int $wait): string
 {
-    return 'Fadlan sug ' . $wait . ' ilbiriqsi ka hor intaadan code kale codsan.';
+    $t = $wait >= 60 ? sprintf('%d:%02d daqiiqo', intdiv($wait, 60), $wait % 60) : $wait . ' ilbiriqsi';
+    return 'Fadlan sug ' . $t . ' ka hor intaadan code kale codsan.';
 }
 
-/** True when a code for this user + purpose was sent less than OTP_RESEND_SECONDS ago. */
+/** True when the growing wait (2 / 6 minutes) after the last code is not over yet. */
 function otpTooSoon(PDO $pdo, int $userId, string $purpose): bool
 {
-    $s = $pdo->prepare('SELECT COUNT(*) FROM password_resets WHERE user_id = ? AND purpose = ? AND created_at > DATE_SUB(NOW(), INTERVAL ' . OTP_RESEND_SECONDS . ' SECOND)');
-    $s->execute([$userId, $purpose]);
-    return (int) $s->fetchColumn() > 0;
+    return otpWaitSeconds($pdo, $userId, $purpose) > 0;
 }
 
 /** Creates a new 6-digit code (replacing any older one) and returns it in plain text for the SMS. */
@@ -60,6 +79,7 @@ function otpCreate(PDO $pdo, int $userId, string $purpose): string
     $pdo->prepare('DELETE FROM password_resets WHERE user_id = ? AND purpose = ?')->execute([$userId, $purpose]);
     $pdo->prepare('INSERT INTO password_resets (user_id, purpose, otp_hash, expires_at) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL ' . OTP_MINUTES . ' MINUTE))')
         ->execute([$userId, $purpose, password_hash($otp, PASSWORD_DEFAULT)]);
+    $pdo->prepare('INSERT INTO otp_send_log (user_id, purpose) VALUES (?, ?)')->execute([$userId, $purpose]);
     return $otp;
 }
 

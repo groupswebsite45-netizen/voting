@@ -69,6 +69,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $error = 'Account-kan horey ayaa loo hawlgeliyay. Fadlan gal. Haddii aad password-ka ilowday, isticmaal "Forgot Password?".';
             } elseif ($st['student_status'] !== 'Active' || $st['user_status'] !== 'Active') {
                 $error = 'Account-kan ardayga waa la joojiyay. Fadlan la xiriir Guddiga Doorashada NAJUSGM.';
+            } elseif (otpLimitReached($pdo, (int) $st['user_id'], SIGNUP)) {
+                $error = OTP_LIMIT_MESSAGE;
             } elseif (otpTooSoon($pdo, (int) $st['user_id'], SIGNUP)) {
                 $error = 'Code ayaa hadda telephone-kaaga loo diray. ' . otpWaitMessage(otpWaitSeconds($pdo, (int) $st['user_id'], SIGNUP));
             } elseif (!sendSignupCode($pdo, (int) $st['user_id'], $st['phone'])) {
@@ -89,7 +91,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // ---- Step 2 (again): resend the code ----
     elseif ($action === 'resend' && $step === 'otp') {
         $uid = (int) ($_SESSION['su_user'] ?? 0);
-        if (otpTooSoon($pdo, $uid, SIGNUP)) {
+        if (otpLimitReached($pdo, $uid, SIGNUP)) {
+            $error = OTP_LIMIT_MESSAGE;
+        } elseif (otpTooSoon($pdo, $uid, SIGNUP)) {
             $error = otpWaitMessage(otpWaitSeconds($pdo, $uid, SIGNUP));
         } elseif (!sendSignupCode($pdo, $uid, (string) ($_SESSION['su_phone'] ?? ''))) {
             $error = 'SMS-ka hadda lama diri karo. Fadlan isku day mar dambe.';
@@ -229,10 +233,10 @@ $stepLabels = [1 => 'Details', 2 => 'Code sent', 3 => 'Verify', 4 => 'Password']
         <form method="post" class="d-flex justify-content-between mt-3 small">
             <?= csrfField() ?>
             <button type="submit" name="action" value="restart" class="btn btn-link p-0 text-decoration-none"><i class="fa-solid fa-arrow-left"></i> Start again</button>
-            <?= otpResendButton(otpWaitSeconds($pdo, (int) ($_SESSION['su_user'] ?? 0), SIGNUP)) ?>
+            <?= otpResendButton(otpWaitSeconds($pdo, (int) ($_SESSION['su_user'] ?? 0), SIGNUP), otpLimitReached($pdo, (int) ($_SESSION['su_user'] ?? 0), SIGNUP)) ?>
         </form>
         <?php if (smsMode() !== 'test'): ?>
-        <p class="small text-muted mt-2 mb-0"><i class="fa-solid fa-circle-info"></i> SMS ma kuu imaan hal daqiiqo kadib? Hubi in telephone-kaagu shabakad leeyahay, kadib riix "Resend Code".</p>
+        <p class="small text-muted mt-2 mb-0"><i class="fa-solid fa-circle-info"></i> SMS-ku wuxuu qaadan karaa 1–2 daqiiqo. Sug intaadan riixin "Resend Code": maalintii 3 code oo keliya ayaa la diri karaa.</p>
         <?php endif; ?>
 
         <?php else: ?>

@@ -11,8 +11,6 @@
                 <span>Developed By <strong>SCIENCE-BATCH04</strong></span>
             </div>
             <div class="footer-col footer-right">
-                <span class="footer-status"><span class="status-dot"></span> System Status: <strong>Online</strong></span>
-                <span>Last Backup: <strong><?= e(getSetting($pdo, 'last_backup', 'Today 08:30 AM')) ?></strong></span>
                 <a href="mailto:<?= e(getSetting($pdo, 'support_email', '')) ?>"><?= e(getSetting($pdo, 'support_email', '')) ?></a>
             </div>
         </footer>

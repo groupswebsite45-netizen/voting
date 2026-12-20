@@ -169,6 +169,50 @@ require_once __DIR__ . '/../includes/layout_start.php';
     </div>
 </div>
 
+<div class="modal fade" id="candDeleteModal" tabindex="-1">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form id="candDeleteForm" autocomplete="off">
+                <div class="modal-header bg-danger text-white">
+                    <h5 class="modal-title"><i class="bi bi-trash3"></i> Delete Candidate</h5>
+                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+                </div>
+                <div class="modal-body">
+                    <input type="hidden" name="id" id="cd_id">
+                    <div class="d-flex align-items-center gap-3 p-2 mb-3 border rounded-3 bg-light">
+                        <img id="cd_photo" src="" alt="" style="width:52px;height:52px;border-radius:50%;object-fit:cover;">
+                        <div>
+                            <div class="fw-bold" id="cd_name"></div>
+                            <div class="small text-muted" id="cd_meta"></div>
+                        </div>
+                    </div>
+                    <div class="alert alert-warning small py-2">
+                        <i class="bi bi-exclamation-triangle"></i> The candidacy is removed <strong>permanently</strong> and cannot receive votes in this election.
+                        A candidate who already has votes cannot be deleted &mdash; mark it Inactive instead.
+                        A numbered <strong>confirmation letter</strong> is produced for printing.
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="cd_reason">Reason for removal</label>
+                        <textarea name="reason" id="cd_reason" class="form-control" rows="3" maxlength="500" required placeholder="e.g. The candidate withdrew in writing before voting day."></textarea>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label" for="cd_password">Your password</label>
+                        <input type="password" name="password" id="cd_password" class="form-control" required inputmode="numeric" autocomplete="current-password" placeholder="Confirm with your own password">
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="cd_agree" required>
+                        <label class="form-check-label small" for="cd_agree">I understand that this cannot be undone.</label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="submit" class="btn btn-danger" id="candDeleteSubmitBtn"><i class="bi bi-trash3"></i> Delete and produce letter</button>
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
 <?php
 $extraScripts = '<script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
@@ -330,6 +374,31 @@ function toggleCandidate(id, name) {
         if (res.success) candidatesTable.ajax.reload(null, false);
     });
 }
+
+function deleteCandidateById(id) {
+    const row = candidatesTable.rows().data().toArray().find(r => String(r.id) === String(id));
+    if (!row) return;
+    document.getElementById("candDeleteForm").reset();
+    document.getElementById("cd_id").value = row.id;
+    document.getElementById("cd_photo").src = row.candidate_profile ? SJS.baseUrl + "/" + row.candidate_profile : candDefault(row.gender);
+    document.getElementById("cd_name").textContent = row.candidate_name;
+    document.getElementById("cd_meta").textContent = [row.candidate_id, row.student_code, row.position_name || row.position, row.election_name].filter(Boolean).join(" \u00b7 ");
+    new bootstrap.Modal(document.getElementById("candDeleteModal")).show();
+}
+document.getElementById("candDeleteForm").addEventListener("submit", async function (ev) {
+    ev.preventDefault();
+    const fd = new FormData(this); fd.append("action", "delete");
+    const btn = document.getElementById("candDeleteSubmitBtn"); btn.disabled = true;
+    const res = await SJS.api(SJS.baseUrl + "/api/candidates.php", { method: "POST", body: fd });
+    btn.disabled = false;
+    if (res.success) {
+        bootstrap.Modal.getInstance(document.getElementById("candDeleteModal")).hide();
+        SJS.toast(res.message, "success");
+        window.location.href = res.letter_url;
+    } else if (!res.errors) {
+        SJS.toast(res.message, "error");
+    }
+});
 
 function filterLabel() {
     const parts = [];
@@ -498,7 +567,8 @@ $(function () {
                 (
                 `<a class="btn btn-sm btn-success" href="${SJS.baseUrl}/admin/candidate_id_card.php?id=${row.id}" target="_blank" title="Generate ID Card"><i class="bi bi-person-vcard"></i> ID Card</a> ` +
                 `<button class="btn btn-sm btn-outline-primary" onclick="editCandidateById(${row.id})"><i class="bi bi-pencil"></i></button> ` +
-                (`<button class="btn btn-sm btn-outline-${row.status === "Active" ? "danger" : "success"}" onclick="toggleCandidate(${row.id}, ${JSON.stringify(row.candidate_name)})"><i class="bi bi-power"></i></button>`))
+                (`<button class="btn btn-sm btn-outline-${row.status === "Active" ? "danger" : "success"}" onclick="toggleCandidate(${row.id}, ${JSON.stringify(row.candidate_name)})"><i class="bi bi-power"></i></button> `) +
+                `<button class="btn btn-sm btn-outline-danger" onclick="deleteCandidateById(${row.id})" title="Delete candidate"><i class="bi bi-trash3"></i></button>`)
             },
         ],
     }));

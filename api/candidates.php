@@ -4,7 +4,7 @@
  * GET  ?action=list                 -> {data:[...]}
  * GET  ?action=students              -> active students for the "select student" dropdown
  * GET  ?action=elections             -> elections for the dropdown
- * POST action=create|update|toggle
+ * POST action=create|update|toggle|delete
  */
 require_once __DIR__ . '/../config/config.php';
 header('Content-Type: application/json');
@@ -246,6 +246,103 @@ if ($action === 'toggle') {
     $pdo->prepare('UPDATE candidates SET status = ? WHERE id = ?')->execute([$newStatus, $id]);
     logActivity($pdo, currentUserId(), 'Candidate Status Changed', "Candidate ID: {$row['candidate_id']} -> {$newStatus}");
     jsonResponse(['success' => true, 'message' => "Candidate marked as {$newStatus}."]);
+}
+
+if ($action === 'delete') {
+    // Permanently remove a candidate: the remover confirms with their own password and a reason;
+    // a numbered record is kept in candidate_deletions and printed as a confirmation letter.
+    // A candidate who already has votes cannot be deleted (those votes would be lost) - deactivate instead.
+    $id = (int) ($_POST['id'] ?? 0);
+    $reason = trim((string) ($_POST['reason'] ?? ''));
+    $password = (string) ($_POST['password'] ?? '');
+
+    $stmt = $pdo->prepare(
+        "SELECT cd.id, cd.candidate_id, cd.candidate_name, cd.gender, cd.photo, cd.candidate_profile, cd.created_at,
+                st.student_id AS student_code, c.name AS class_name, pos.name AS position_name, e.election_name
+         FROM candidates cd
+         JOIN students st ON st.id = cd.student_id
+         JOIN classes c ON c.id = cd.class_id
+         JOIN positions pos ON pos.id = cd.position_id
+         JOIN elections e ON e.id = cd.election_id
+         WHERE cd.id = ?"
+    );
+    $stmt->execute([$id]);
+    $cand = $stmt->fetch();
+    if (!$cand) jsonResponse(['success' => false, 'message' => 'Candidate not found.'], 404);
+
+    if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
+        fieldErrors(['reason' => 'Write the reason for removal (5-500 characters).']);
+    }
+
+    $voteCount = $pdo->prepare('SELECT COUNT(*) FROM votes WHERE candidate_id = ?');
+    $voteCount->execute([$id]);
+    if ((int) $voteCount->fetchColumn() > 0) {
+        jsonResponse(['success' => false, 'message' => 'This candidate has already received votes, so it cannot be deleted. Mark it Inactive instead.'], 422);
+    }
+
+    // Password check with a short lockout after 5 wrong tries (per session).
+    $lock = $_SESSION['candidate_delete_lock'] ?? ['n' => 0, 'until' => 0];
+    if ($lock['until'] > time()) {
+        jsonResponse(['success' => false, 'message' => 'Too many wrong passwords. Try again in ' . ceil(($lock['until'] - time()) / 60) . ' minute(s).'], 429);
+    }
+    $me = $pdo->prepare('SELECT password FROM users WHERE id = ?');
+    $me->execute([currentUserId()]);
+    $myHash = $me->fetchColumn();
+    if (!$myHash || !password_verify($password, $myHash)) {
+        $lock['n']++;
+        if ($lock['n'] >= 5) $lock = ['n' => 0, 'until' => time() + 300];
+        $_SESSION['candidate_delete_lock'] = $lock;
+        fieldErrors(['password' => 'Your password is incorrect.']);
+    }
+    unset($_SESSION['candidate_delete_lock']);
+
+    // Display name/position of whoever is removing it: the Social Affairs Officer or the Chairperson (a student).
+    if (currentRole() === 'admin') {
+        $who = $pdo->prepare('SELECT full_name, username, position_title FROM users WHERE id = ?');
+        $who->execute([currentUserId()]);
+        $who = $who->fetch();
+        $removerName = $who['full_name'] ?: $who['username'];
+        $removerPosition = $who['position_title'] ?: 'Social Affairs Office';
+    } else {
+        $who = $pdo->prepare('SELECT student_name FROM students WHERE user_id = ?');
+        $who->execute([currentUserId()]);
+        $removerName = $who->fetchColumn() ?: 'Election Committee Chairperson';
+        $removerPosition = 'Election Committee Chairperson';
+    }
+
+    try {
+        $pdo->beginTransaction();
+        $year = date('Y');
+        $seq = $pdo->prepare('SELECT COUNT(*) FROM candidate_deletions WHERE YEAR(deleted_at) = ? FOR UPDATE');
+        $seq->execute([$year]);
+        $letterNo = sprintf('SNUGM/ELC/DEL/%s/%03d', $year, (int) $seq->fetchColumn() + 1);
+
+        $pdo->prepare(
+            'INSERT INTO candidate_deletions (letter_no, candidate_ref, candidate_code, student_code, candidate_name, gender,
+                                               class_name, position_name, election_name, photo, candidate_profile,
+                                               registered_at, reason, deleted_by, deleted_by_name, deleted_by_position)
+             VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)'
+        )->execute([
+            $letterNo, $cand['id'], $cand['candidate_id'], $cand['student_code'], $cand['candidate_name'], $cand['gender'],
+            $cand['class_name'], $cand['position_name'], $cand['election_name'], $cand['photo'], $cand['candidate_profile'],
+            $cand['created_at'], $reason, currentUserId(), $removerName, $removerPosition,
+        ]);
+        $recordId = (int) $pdo->lastInsertId();
+        // votes already checked above (none); the FK (ON DELETE CASCADE) only ever removes zero rows here.
+        $pdo->prepare('DELETE FROM candidates WHERE id = ?')->execute([$id]);
+        $pdo->commit();
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        error_log('candidates delete: ' . $e->getMessage());
+        jsonResponse(['success' => false, 'message' => 'Could not delete the candidate. Nothing was changed.'], 500);
+    }
+
+    logActivity($pdo, currentUserId(), 'Candidate Deleted', "Candidate ID: {$cand['candidate_id']}, Letter: {$letterNo}");
+    jsonResponse([
+        'success' => true,
+        'message' => "Candidate {$cand['candidate_id']} was deleted. Letter {$letterNo} produced.",
+        'letter_url' => BASE_URL . '/admin/candidate_deletion_letter.php?id=' . $recordId,
+    ]);
 }
 
 jsonResponse(['success' => false, 'message' => 'Unknown action.'], 400);

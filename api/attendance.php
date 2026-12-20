@@ -55,7 +55,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && ($_GET['action'] ?? '') === 'roster'
     $selfId = currentRole() === 'admin' ? null : getMyStudentRecordId($pdo);
     foreach ($rows as &$row) {
         $row['is_self'] = $selfId !== null && (int) $row['id'] === $selfId;
-        $row['photo_url'] = studentPhotoUrl($row['photo'], $row['gender']);
+        $row['photo_url'] = studentPhotoThumbUrl($row['photo'], $row['gender'], 80);
     }
     unset($row);
     jsonResponse(['success' => true, 'data' => $rows]);

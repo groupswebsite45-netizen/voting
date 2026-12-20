@@ -127,6 +127,15 @@ function studentPhotoUrl(?string $photo, ?string $gender): string
     return studentAvatarUrl($gender);
 }
 
+/** Small cached thumbnail of a student's photo, for lists that show many at once (e.g. the attendance roster). */
+function studentPhotoThumbUrl(?string $photo, ?string $gender, int $w = 80): string
+{
+    if ($photo && preg_match('/^[a-f0-9]{32}\.(jpg|png|webp)$/', $photo) && is_file(UPLOAD_PATH_STUDENTS . '/' . $photo)) {
+        return BASE_URL . '/img/thumb.php?f=' . $photo . '&w=' . $w;
+    }
+    return studentAvatarUrl($gender);
+}
+
 function adminImageUrl(?string $photo): string
 {
     return $photo ? UPLOAD_URL_ADMINS . '/' . $photo : BASE_URL . '/img/avar.png';

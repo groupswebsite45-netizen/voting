@@ -4,6 +4,11 @@
  * Codes are stored hashed in password_resets, one live code per user + purpose.
  */
 
+// Sign Up and Forgot Password are closed: pressing "Send Code" / "Resend Code" only shows this message and
+// no SMS is sent. Set to false to open them again.
+const OTP_SENDING_CLOSED = true;
+const OTP_CLOSED_MESSAGE = 'Adeeggan hadda waa xiran yahay, code lama dirayo. Fadlan la xiriir Guddiga Doorashada NAJUSGM.';
+
 const OTP_MINUTES = 10;          // a code is valid this long
 const OTP_MAX_ATTEMPTS = 5;      // wrong tries before the code is thrown away
 const OTP_DAILY_MAX = 3;         // codes per account per purpose per day (the day starts at 00:00)

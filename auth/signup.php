@@ -47,6 +47,10 @@ function sendSignupCode(PDO $pdo, int $userId, string $phone): bool
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     requireCsrf();
     $action = $_POST['action'] ?? '';
+    if (OTP_SENDING_CLOSED && in_array($action, ['send', 'resend'], true)) {
+        $error = OTP_CLOSED_MESSAGE;   // message only: the account is not looked up and no SMS is sent
+        $action = '';
+    }
 
     if ($action === 'restart') {
         clearSignupSession();
